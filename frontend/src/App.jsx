@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import axios from 'axios'
 import './App.css'
 import Charts from './components/Charts'
+import RepoGuide from './components/RepoGuide'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 const AUTH_TOKEN_KEY = 'repoinsight_auth_token'
@@ -39,6 +40,8 @@ export default function App() {
   const [languageFilter, setLanguageFilter] = useState('all')
   const [sortBy, setSortBy] = useState('stars')
   const [includeForks, setIncludeForks] = useState(true)
+  const [view, setView] = useState('profile')
+  const [repoInput, setRepoInput] = useState('')
 
   const location = useLocation()
 
@@ -458,10 +461,34 @@ export default function App() {
       ) : (
         <div className="dashboard">
           <div className="hero-section">
-            <h1>Analyze GitHub Profiles Instantly</h1>
-            <p>Get insights, skills & activity in seconds</p>
+            {view === 'profile' ? (
+              <>
+                <h1>Analyze GitHub Profiles Instantly</h1>
+                <p>Get insights, skills & activity in seconds</p>
+              </>
+            ) : (
+              <>
+                <h1>Understand Any Repo in Minutes</h1>
+                <p>Paste a repo link and get setup steps, env variables and a project map, checked against the repo&apos;s real files</p>
+              </>
+            )}
           </div>
 
+          <div className="view-tabs" role="tablist">
+            <button role="tab" aria-selected={view === 'profile'} className={`view-tab ${view === 'profile' ? 'active' : ''}`} onClick={() => setView('profile')}>
+              👤 Profile
+            </button>
+            <button role="tab" aria-selected={view === 'repo'} className={`view-tab ${view === 'repo' ? 'active' : ''}`} onClick={() => setView('repo')}>
+              📘 Repo Guide
+            </button>
+          </div>
+
+          {view === 'repo' && (
+            <RepoGuide apiBaseUrl={API_BASE_URL} repoInput={repoInput} setRepoInput={setRepoInput} />
+          )}
+
+          {view === 'profile' && (
+          <>
           <div className="search-section">
             <div className="search-wrapper">
             <div className="search-box">
@@ -584,11 +611,24 @@ export default function App() {
                         <span>{formatDate(repo.updated_at)}</span>
                         {repo.fork && <span className="fork-badge">forked</span>}
                       </div>
+                      <button
+                        type="button"
+                        className="explain-repo-btn"
+                        onClick={() => {
+                          setRepoInput(repo.html_url)
+                          setView('repo')
+                          window.scrollTo({ top: 0, behavior: 'smooth' })
+                        }}
+                      >
+                        📘 Explain this repo
+                      </button>
                     </div>
                   ))}
                 </div>
               </div>
             </>
+          )}
+          </>
           )}
         </div>
       )}

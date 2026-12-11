@@ -52,3 +52,16 @@ test("billing endpoints no longer exist", async () => {
   const res = await fetch(`${baseUrl}/api/billing/plans`);
   assert.equal(res.status, 404);
 });
+
+test("repo guide requires login", async () => {
+  const res = await fetch(`${baseUrl}/api/repo-guide?repo=octo/shop`);
+  assert.equal(res.status, 401);
+});
+
+test("repo guide rejects invalid input without using quota", async () => {
+  const token = jwt.sign({ user: { id: "quota-user" } }, process.env.JWT_SECRET);
+  const res = await fetch(`${baseUrl}/api/repo-guide?repo=not%20a%20repo`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(res.status, 400);
+});

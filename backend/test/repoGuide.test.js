@@ -1,0 +1,234 @@
+// Tests for Repo Guide. Everything runs offline: GitHub and the LLM are mocked.
+const { test, describe } = require("node:test");
+const assert = require("node:assert/strict");
+
+const { parseRepoInput, fetchRepoSnapshot, selectKeyFiles } = require("../repoGuide/github");
+const { extractFacts, parseEnvExample, parseRequirements, parsePyprojectDeps } = require("../repoGuide/facts");
+const { validateGuide, parseJsonObject, explainRepo, buildFallbackGuide } = require("../repoGuide/llm");
+const { generateRepoGuide } = require("../repoGuide");
+
+// A small monorepo: React frontend + Express backend + Python worker.
+const SNAPSHOT = {
+  owner: "octo",
+  repo: "shop",
+  sha: "abc123",
+  meta: { description: "A demo shop", license: "MIT", htmlUrl: "https://github.com/octo/shop", stars: 3 },
+  readme: "# Shop\n\nRun the worker with `python worker/main.py`.\n",
+  readmePath: "README.md",
+  paths: [
+    "README.md",
+    "frontend/package.json",
+    "frontend/src/App.jsx",
+    "backend/package.json",
+    "backend/server.js",
+    "backend/.env.example",
+    "backend/yarn.lock",
+    "worker/requirements.txt",
+    "worker/main.py",
+    "worker/tests/test_jobs.py",
+    "docker-compose.yml",
+  ],
+  dirs: ["frontend", "frontend/src", "backend", "worker", "worker/tests"],
+  files: {
+    "frontend/package.json": JSON.stringify({ scripts: { dev: "vite", build: "vite build" }, dependencies: { react: "^19" }, devDependencies: { vite: "^7" } }),
+    "backend/package.json": JSON.stringify({ scripts: { start: "node server.js", test: "node --test" }, dependencies: { express: "^5" } }),
+    "backend/.env.example": "# Port\nPORT=5000\nSTRIPE_KEY=\nexport DB_URL=sk_live_should_never_be_returned\n",
+    "backend/yarn.lock": "",
+    "worker/requirements.txt": "fastapi==0.110\nlangchain>=0.2 # llm\n-r base.txt\npytest\n",
+    "docker-compose.yml": "services: {}",
+  },
+};
+
+describe("parseRepoInput", () => {
+  test("accepts common GitHub URL formats", () => {
+    for (const input of [
+      "octo/shop",
+      "https://github.com/octo/shop",
+      "https://github.com/octo/shop.git",
+      "https://www.github.com/octo/shop/tree/main/src?tab=readme",
+      "git@github.com:octo/shop.git",
+      "  github.com/octo/shop/  ",
+    ]) {
+      assert.deepEqual(parseRepoInput(input), { owner: "octo", repo: "shop" }, input);
+    }
+  });
+
+  test("rejects junk and path tricks", () => {
+    for (const input of ["", "octo", "https://gitlab.com", "../../etc/passwd", "octo/sh op", "a/b/../../x"]) {
+      const parsed = parseRepoInput(input);
+      if (parsed) assert.ok(!parsed.repo.includes(".."), input);
+    }
+    assert.equal(parseRepoInput(""), null);
+    assert.equal(parseRepoInput("octo"), null);
+  });
+});
+
+describe("fact extraction", () => {
+  test("env example: returns names only, never values", () => {
+    const vars = parseEnvExample(SNAPSHOT.files["backend/.env.example"]);
+    assert.deepEqual(vars.map((v) => v.name), ["PORT", "STRIPE_KEY", "DB_URL"]);
+    assert.ok(!JSON.stringify(vars).includes("sk_live"));
+  });
+
+  test("requirements and pyproject parsing", () => {
+    assert.deepEqual(parseRequirements("Django>=4\nrequests[socks]==2\n# c\n-e .\n"), ["django", "requests"]);
+    assert.deepEqual(parsePyprojectDeps('[project]\ndependencies = ["fastapi>=0.1", "uvicorn[standard]"]\n').sort(), ["fastapi", "uvicorn"]);
+  });
+
+  test("monorepo: finds each project, its package manager and commands with sources", () => {
+    const facts = extractFacts(SNAPSHOT);
+    const byDir = Object.fromEntries(facts.projects.map((p) => [p.dir, p]));
+
+    assert.deepEqual(Object.keys(byDir).sort(), ["backend", "frontend", "worker"]);
+    assert.equal(byDir.backend.packageManager, "yarn");
+    assert.ok(byDir.backend.commands.some((c) => c.command === "yarn start"));
+    assert.ok(byDir.frontend.commands.some((c) => c.command === "npm run dev" && c.source.includes("scripts.dev")));
+    assert.deepEqual(byDir.frontend.commands[0].cd, ["cd frontend"]);
+    assert.deepEqual(byDir.worker.possibleEntryPoints, ["worker/main.py"]);
+    assert.ok(byDir.worker.frameworks.includes("FastAPI"));
+    assert.ok(facts.stack.includes("React") && facts.stack.includes("Express"));
+    assert.equal(facts.dockerCommands[0].command, "docker compose up --build");
+    assert.ok(facts.envVars.every((v) => v.source === "backend/.env.example"));
+    assert.ok(facts.missing.some((m) => m.includes("CI")));
+    assert.ok(!facts.missing.some((m) => m.includes("license")));
+  });
+
+  test("only small set of key files is selected, skipping node_modules", () => {
+    const picked = selectKeyFiles(["package.json", "node_modules/x/package.json", "a/b/c/package.json", "api/requirements.txt"]);
+    assert.deepEqual(picked, ["package.json", "api/requirements.txt"]);
+  });
+});
+
+describe("LLM output validation (anti-hallucination)", () => {
+  const facts = extractFacts(SNAPSHOT);
+  const modelReply = {
+    summary: "A demo shop with a React frontend, an Express API and a Python worker.",
+    audience: "Full-stack learners",
+    tech_stack: ["React", "Express", "FastAPI"],
+    setup_steps: [
+      { title: "Install backend", commands: ["cd backend", "yarn install"], source: "backend/package.json" },
+      { title: "Start worker", commands: ["python worker/main.py"], source: "README" },
+      { title: "Made-up step", commands: ["npm run seed-database"], source: "guess" },
+    ],
+    env_vars: [
+      { name: "PORT", purpose: "API port" },
+      { name: "OPENAI_API_KEY", purpose: "invented by the model" },
+    ],
+    structure: [
+      { path: "frontend/", purpose: "React app" },
+      { path: "infra", purpose: "does not exist" },
+    ],
+  };
+
+  test("flags commands not found in config files or README", () => {
+    const guide = validateGuide(modelReply, facts, SNAPSHOT.readme);
+    const all = guide.setupSteps.flatMap((s) => s.commands);
+    assert.equal(all.find((c) => c.command === "yarn install").verified, true);
+    assert.equal(all.find((c) => c.command === "python worker/main.py").verified, true, "README command is grounded");
+    assert.equal(all.find((c) => c.command === "npm run seed-database").verified, false);
+  });
+
+  test("drops invented env vars and keeps every real one", () => {
+    const guide = validateGuide(modelReply, facts, SNAPSHOT.readme);
+    const names = guide.envVars.map((v) => v.name);
+    assert.ok(!names.includes("OPENAI_API_KEY"));
+    assert.deepEqual(names.sort(), ["DB_URL", "PORT", "STRIPE_KEY"]);
+  });
+
+  test("drops folders that don't exist; 'missing' always comes from facts", () => {
+    const guide = validateGuide({ ...modelReply, missing: ["fake"] }, facts, SNAPSHOT.readme);
+    assert.deepEqual(guide.structure.map((s) => s.path), ["frontend"]);
+    assert.deepEqual(guide.missing, facts.missing);
+  });
+
+  test("rejects replies without a summary or steps", () => {
+    assert.equal(validateGuide({ summary: "x", setup_steps: [] }, facts, ""), null);
+    assert.equal(validateGuide(null, facts, ""), null);
+  });
+
+  test("parses JSON wrapped in code fences and chatter", () => {
+    assert.deepEqual(parseJsonObject('Sure!\n```json\n{"a": 1}\n```'), { a: 1 });
+    assert.equal(parseJsonObject("no json here"), null);
+  });
+});
+
+describe("explainRepo", () => {
+  const facts = extractFacts(SNAPSHOT);
+
+  test("without an API key it returns a facts-only guide", async () => {
+    const out = await explainRepo(facts, SNAPSHOT.readme, { apiKey: "" });
+    assert.equal(out.source, "facts-only");
+    assert.ok(out.guide.setupSteps[0].commands[0].command.startsWith("git clone https://github.com/octo/shop"));
+  });
+
+  test("uses the model reply when it is valid", async () => {
+    const http = {
+      post: async () => ({
+        data: {
+          model: "test/model",
+          choices: [{ message: { content: JSON.stringify({ summary: "Shop.", setup_steps: [{ title: "Run", commands: ["docker compose up --build"], source: "docker-compose.yml" }] }) } }],
+        },
+      }),
+    };
+    const out = await explainRepo(facts, SNAPSHOT.readme, { apiKey: "k", http });
+    assert.equal(out.source, "ai");
+    assert.equal(out.guide.setupSteps[0].commands[0].verified, true);
+  });
+
+  test("falls back to facts when the model keeps failing", async () => {
+    let calls = 0;
+    const http = { post: async () => { calls += 1; return { data: { choices: [{ message: { content: "not json" } }] } }; } };
+    const out = await explainRepo(facts, SNAPSHOT.readme, { apiKey: "k", http });
+    assert.equal(calls, 2, "retries once");
+    assert.equal(out.source, "facts-only");
+    assert.ok(out.warning);
+  });
+
+  test("fallback guide never contains unverified commands", () => {
+    const guide = buildFallbackGuide(facts);
+    assert.ok(guide.setupSteps.flatMap((s) => s.commands).every((c) => c.verified));
+  });
+});
+
+describe("fetchRepoSnapshot + generateRepoGuide", () => {
+  const makeGithub = (calls) => ({
+    get: async (url) => {
+      calls.push(url);
+      if (url === "/repos/octo/shop") return { data: { full_name: "octo/shop", default_branch: "main", description: "A demo shop", html_url: "https://github.com/octo/shop", license: { spdx_id: "MIT" } } };
+      if (url === "/repos/octo/shop/commits/main") return { data: { sha: "abc123" } };
+      if (url.startsWith("/repos/octo/shop/git/trees/abc123")) return { data: { tree: SNAPSHOT.paths.map((path) => ({ path, type: "blob" })).concat(SNAPSHOT.dirs.map((path) => ({ path, type: "tree" }))) } };
+      if (url === "/repos/octo/shop/readme") return { data: SNAPSHOT.readme };
+      throw Object.assign(new Error("unexpected " + url), { response: { status: 404 } });
+    },
+  });
+  const rawClient = {
+    get: async (url) => {
+      const path = decodeURIComponent(url.split("/abc123/")[1]);
+      return { data: SNAPSHOT.files[path] ?? "" };
+    },
+  };
+
+  test("uses only 4 REST API calls; file contents come from raw.githubusercontent.com", async () => {
+    const calls = [];
+    const snapshot = await fetchRepoSnapshot({ owner: "octo", repo: "shop" }, makeGithub(calls), { rawClient });
+    assert.equal(calls.length, 4);
+    assert.equal(snapshot.sha, "abc123");
+    assert.ok(snapshot.files["worker/requirements.txt"].includes("fastapi"));
+  });
+
+  test("caches AI guides by commit SHA", async () => {
+    let explains = 0;
+    const explain = async (facts) => { explains += 1; return { guide: buildFallbackGuide(facts), source: "ai", model: "m" }; };
+    const first = await generateRepoGuide("https://github.com/octo/shop", { githubClient: makeGithub([]), rawClient, explain });
+    const second = await generateRepoGuide("octo/shop", { githubClient: makeGithub([]), rawClient, explain });
+    assert.equal(first.cached, false);
+    assert.equal(second.cached, true);
+    assert.equal(explains, 1);
+  });
+
+  test("maps GitHub errors to friendly messages", async () => {
+    const notFound = { get: async () => { throw Object.assign(new Error("x"), { response: { status: 404 } }); } };
+    await assert.rejects(generateRepoGuide("octo/missing", { githubClient: notFound, rawClient }), { status: 404 });
+    await assert.rejects(generateRepoGuide("not a repo", { githubClient: notFound, rawClient }), { status: 400 });
+  });
+});

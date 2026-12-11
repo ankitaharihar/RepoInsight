@@ -1,0 +1,387 @@
+// Deterministic fact extraction: reads config files and the file tree and turns
+// them into facts that each carry the file they came from (`source`).
+//
+// The LLM never invents setup commands: it may only explain facts found here
+// or commands written in the README. This is what keeps the guide grounded.
+
+const dirOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+const joinPath = (dir, name) => (dir ? `${dir}/${name}` : name);
+const lower = (s) => String(s || "").toLowerCase();
+const depthOfPath = (path) => path.split("/").length - 1;
+
+const NODE_FRAMEWORKS = [
+  ["next", "Next.js"],
+  ["react", "React"],
+  ["vue", "Vue"],
+  ["svelte", "Svelte"],
+  ["@angular/core", "Angular"],
+  ["vite", "Vite"],
+  ["express", "Express"],
+  ["@nestjs/core", "NestJS"],
+  ["fastify", "Fastify"],
+  ["electron", "Electron"],
+  ["react-native", "React Native"],
+  ["tailwindcss", "Tailwind CSS"],
+  ["mongoose", "MongoDB (Mongoose)"],
+  ["prisma", "Prisma"],
+  ["@prisma/client", "Prisma"],
+  ["typescript", "TypeScript"],
+  ["jest", "Jest"],
+  ["vitest", "Vitest"],
+];
+
+const PYTHON_FRAMEWORKS = [
+  ["django", "Django"],
+  ["fastapi", "FastAPI"],
+  ["flask", "Flask"],
+  ["streamlit", "Streamlit"],
+  ["gradio", "Gradio"],
+  ["langchain", "LangChain"],
+  ["llama-index", "LlamaIndex"],
+  ["openai", "OpenAI SDK"],
+  ["transformers", "Hugging Face Transformers"],
+  ["torch", "PyTorch"],
+  ["tensorflow", "TensorFlow"],
+  ["scikit-learn", "scikit-learn"],
+  ["pandas", "pandas"],
+  ["chromadb", "ChromaDB"],
+  ["python-telegram-bot", "python-telegram-bot"],
+  ["sqlalchemy", "SQLAlchemy"],
+  ["pytest", "pytest"],
+];
+
+const ENV_EXAMPLE_NAMES = new Set([".env.example", ".env.sample", ".env.template", "env.example", ".env.local.example"]);
+const ENTRY_CANDIDATES = ["main.py", "app.py", "bot.py", "run.py", "server.py", "manage.py", "index.js", "server.js", "app.js", "main.go"];
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Requirement names from requirements.txt-style text (versions and extras stripped). */
+function parseRequirements(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.split("#")[0].trim())
+    .filter((line) => line && !line.startsWith("-"))
+    .map((line) => lower(line.split(/[<>=!~;\[\s]/)[0]))
+    .filter(Boolean);
+}
+
+/** Dependency names declared in pyproject.toml (PEP 621 list or Poetry table). Best-effort, no TOML parser needed. */
+function parsePyprojectDeps(text) {
+  const names = new Set();
+  const listMatch = String(text).match(/dependencies\s*=\s*\[([\s\S]*?)\]/);
+  if (listMatch) {
+    for (const m of listMatch[1].matchAll(/["']([A-Za-z0-9_.\-]+)/g)) names.add(lower(m[1]));
+  }
+  const poetry = String(text).match(/\[tool\.poetry\.dependencies\]([\s\S]*?)(\n\[|$)/);
+  if (poetry) {
+    for (const m of poetry[1].matchAll(/^\s*([A-Za-z0-9_.\-]+)\s*=/gm)) names.add(lower(m[1]));
+  }
+  names.delete("python");
+  return [...names];
+}
+
+/** KEY names only: values are never returned, in case a real secret was committed. */
+function parseEnvExample(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"))
+    .map((line) => line.replace(/^export\s+/, ""))
+    .map((line) => {
+      const idx = line.indexOf("=");
+      if (idx <= 0) return null;
+      const name = line.slice(0, idx).trim();
+      const value = line.slice(idx + 1).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return null;
+      // A comment right above or after the value often explains the variable.
+      return { name, hasDefault: value.length > 0 && !/^["']?["']?$/.test(value) };
+    })
+    .filter(Boolean);
+}
+
+function parseMakeTargets(text) {
+  const targets = [];
+  for (const m of String(text || "").matchAll(/^([A-Za-z0-9][A-Za-z0-9_.-]*)\s*:(?!=)/gm)) {
+    if (!targets.includes(m[1])) targets.push(m[1]);
+  }
+  return targets.slice(0, 12);
+}
+
+function detectFrameworks(depNames, table) {
+  const found = [];
+  for (const [dep, label] of table) {
+    if (depNames.some((d) => d === dep || d.startsWith(`${dep}[`)) && !found.includes(label)) found.push(label);
+  }
+  return found;
+}
+
+function nodePackageManager(dir, pathSet) {
+  if (pathSet.has(joinPath(dir, "pnpm-lock.yaml")) || pathSet.has("pnpm-lock.yaml")) return "pnpm";
+  if (pathSet.has(joinPath(dir, "yarn.lock")) || pathSet.has("yarn.lock")) return "yarn";
+  if (pathSet.has(joinPath(dir, "bun.lockb")) || pathSet.has("bun.lockb")) return "bun";
+  return "npm";
+}
+
+function runScriptCommand(pm, script) {
+  if (pm === "npm") return script === "start" || script === "test" ? `npm ${script}` : `npm run ${script}`;
+  return `${pm} ${script === "start" ? "start" : `run ${script}`}`.replace("yarn run ", "yarn ");
+}
+
+function cdPrefix(dir) {
+  return dir ? [`cd ${dir}`] : [];
+}
+
+function extractNodeProject(path, content, pathSet) {
+  const pkg = parseJson(content);
+  if (!pkg) return null;
+
+  const dir = dirOf(path);
+  const pm = nodePackageManager(dir, pathSet);
+  const deps = Object.keys({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) }).map(lower);
+  const scripts = pkg.scripts || {};
+  const runScript = ["dev", "start", "serve"].find((s) => scripts[s]);
+  const commands = [];
+
+  commands.push({ purpose: "install", command: `${pm} install`, source: path });
+  if (runScript) commands.push({ purpose: "run", command: runScriptCommand(pm, runScript), source: `${path} → scripts.${runScript}` });
+  if (scripts.build) commands.push({ purpose: "build", command: runScriptCommand(pm, "build"), source: `${path} → scripts.build` });
+  if (scripts.test && !/no test specified/.test(scripts.test)) {
+    commands.push({ purpose: "test", command: runScriptCommand(pm, "test"), source: `${path} → scripts.test` });
+  }
+
+  return {
+    dir: dir || ".",
+    kind: "node",
+    name: pkg.name || dir || "(root)",
+    packageManager: pm,
+    frameworks: detectFrameworks(deps, NODE_FRAMEWORKS),
+    scripts: Object.keys(scripts).slice(0, 15),
+    nodeVersion: pkg.engines?.node || null,
+    commands: commands.map((c) => ({ ...c, cd: cdPrefix(dir) })),
+    source: path,
+  };
+}
+
+function extractPythonProject(dir, files, pathSet) {
+  const reqPath = joinPath(dir, "requirements.txt");
+  const pyprojectPath = joinPath(dir, "pyproject.toml");
+  const pipfilePath = joinPath(dir, "Pipfile");
+  const hasReq = reqPath in files;
+  const hasPyproject = pyprojectPath in files;
+  const hasPipfile = Object.keys(files).some((p) => lower(p) === lower(pipfilePath));
+  if (!hasReq && !hasPyproject && !hasPipfile) return null;
+
+  const deps = [
+    ...(hasReq ? parseRequirements(files[reqPath]) : []),
+    ...(hasPyproject ? parsePyprojectDeps(files[pyprojectPath]) : []),
+  ];
+  const pyproject = hasPyproject ? String(files[pyprojectPath]) : "";
+  const commands = [];
+
+  if (pathSet.has(joinPath(dir, "uv.lock"))) {
+    commands.push({ purpose: "install", command: "uv sync", source: joinPath(dir, "uv.lock") });
+  } else if (/\[tool\.poetry\]/.test(pyproject)) {
+    commands.push({ purpose: "install", command: "poetry install", source: `${pyprojectPath} → [tool.poetry]` });
+  } else if (hasReq) {
+    commands.push({ purpose: "venv", command: "python -m venv .venv", source: reqPath });
+    commands.push({ purpose: "install", command: "pip install -r requirements.txt", source: reqPath });
+  } else if (hasPipfile) {
+    commands.push({ purpose: "install", command: "pipenv install", source: pipfilePath });
+  } else if (hasPyproject) {
+    commands.push({ purpose: "install", command: "pip install -e .", source: pyprojectPath });
+  }
+
+  const managePath = joinPath(dir, "manage.py");
+  if (pathSet.has(managePath)) {
+    commands.push({ purpose: "run", command: "python manage.py runserver", source: managePath });
+  }
+  if (deps.includes("pytest") || pathSet.has(joinPath(dir, "pytest.ini")) || pathSet.has(joinPath(dir, "conftest.py"))) {
+    commands.push({ purpose: "test", command: "pytest", source: hasReq ? reqPath : pyprojectPath });
+  }
+
+  // Entry points in this folder or one level below (e.g. bot/bot.py, web/app.py).
+  const pyEntryNames = new Set(ENTRY_CANDIDATES.filter((f) => f.endsWith(".py")));
+  const prefix = dir ? `${dir}/` : "";
+  const entryPoints = [...pathSet]
+    .filter((p) => p.startsWith(prefix) && depthOfPath(p.slice(prefix.length)) <= 1 && pyEntryNames.has(p.split("/").pop()))
+    .filter((p) => !/(^|\/)(tests?|docs?|scripts)\//.test(p))
+    .sort((a, b) => depthOfPath(a) - depthOfPath(b))
+    .slice(0, 6);
+
+  return {
+    dir: dir || ".",
+    kind: "python",
+    name: dir || "(root)",
+    frameworks: detectFrameworks(deps, PYTHON_FRAMEWORKS),
+    dependencyCount: deps.length,
+    possibleEntryPoints: entryPoints,
+    commands: commands.map((c) => ({ ...c, cd: cdPrefix(dir) })),
+    source: hasReq ? reqPath : hasPyproject ? pyprojectPath : pipfilePath,
+  };
+}
+
+function describeStructure(paths, dirs) {
+  const top = new Map();
+  for (const path of paths) {
+    const first = path.split("/")[0];
+    const isDir = path.includes("/");
+    const entry = top.get(first) || { path: first, type: isDir ? "dir" : "file", files: 0 };
+    entry.files += 1;
+    top.set(first, entry);
+  }
+  for (const d of dirs) {
+    const first = d.split("/")[0];
+    if (!top.has(first)) top.set(first, { path: first, type: "dir", files: 0 });
+  }
+  return [...top.values()]
+    .sort((a, b) => (a.type === b.type ? b.files - a.files : a.type === "dir" ? -1 : 1))
+    .slice(0, 25);
+}
+
+/**
+ * @param {ReturnType<import("./github").fetchRepoSnapshot> extends Promise<infer T> ? T : never} snapshot
+ */
+function extractFacts(snapshot) {
+  const { files = {}, paths = [], dirs = [], meta = {}, readme = "" } = snapshot;
+  const pathSet = new Set(paths);
+  const projects = [];
+
+  // Node projects (root and sub-folders, e.g. frontend/ + backend/)
+  for (const path of Object.keys(files).filter((p) => p.split("/").pop() === "package.json")) {
+    const project = extractNodeProject(path, files[path], pathSet);
+    if (project) projects.push(project);
+  }
+
+  // Python projects, one per folder that has a dependency file
+  const pyDirs = new Set(
+    Object.keys(files)
+      .filter((p) => /(^|\/)(requirements\.txt|pyproject\.toml|pipfile)$/i.test(p))
+      .map(dirOf)
+  );
+  for (const dir of pyDirs) {
+    const project = extractPythonProject(dir, files, pathSet);
+    if (project) projects.push(project);
+  }
+
+  const envVars = [];
+  const envSources = [];
+  for (const path of Object.keys(files)) {
+    if (!ENV_EXAMPLE_NAMES.has(lower(path.split("/").pop()))) continue;
+    envSources.push(path);
+    for (const v of parseEnvExample(files[path])) {
+      if (!envVars.some((e) => e.name === v.name)) envVars.push({ ...v, source: path });
+    }
+  }
+
+  const docker = {
+    dockerfile: paths.find((p) => /(^|\/)dockerfile$/i.test(p)) || null,
+    compose: paths.find((p) => /(^|\/)(docker-)?compose\.ya?ml$/i.test(p)) || null,
+  };
+  const dockerCommands = [];
+  if (docker.compose) dockerCommands.push({ purpose: "run", command: "docker compose up --build", source: docker.compose, cd: [] });
+  else if (docker.dockerfile && !dirOf(docker.dockerfile)) {
+    dockerCommands.push({ purpose: "build", command: `docker build -t ${lower(snapshot.repo)} .`, source: docker.dockerfile, cd: [] });
+  }
+
+  const makefilePath = Object.keys(files).find((p) => lower(p) === "makefile");
+  const makeTargets = makefilePath ? parseMakeTargets(files[makefilePath]) : [];
+
+  const deploy = [];
+  for (const [file, label] of [["vercel.json", "Vercel"], ["netlify.toml", "Netlify"], ["Procfile", "Heroku/Railway (Procfile)"]]) {
+    if (pathSet.has(file)) deploy.push({ platform: label, source: file });
+  }
+
+  const tests = {
+    hasTestFolder: dirs.some((d) => /(^|\/)(tests?|__tests__|spec)$/i.test(d)),
+    testFiles: paths.filter((p) => /(^|\/)(test_[^/]+\.py|[^/]+_test\.py|[^/]+\.(test|spec)\.[jt]sx?)$/.test(p)).length,
+  };
+  const ci = paths.filter((p) => p.startsWith(".github/workflows/")).slice(0, 5);
+
+  const missing = [];
+  if (!readme.trim()) missing.push("No README file");
+  else if (readme.trim().length < 300) missing.push("README is very short (under 300 characters)");
+  if (!meta.license) missing.push("No license, so others can't legally reuse the code");
+  if (projects.length === 0 && !docker.dockerfile) missing.push("No dependency file found (package.json, requirements.txt, pyproject.toml…)");
+  if (projects.some((p) => p.kind === "node") && projects.filter((p) => p.kind === "node").every((p) => !p.commands.some((c) => c.purpose === "run"))) {
+    missing.push("package.json has no dev/start script, so the run command is unclear");
+  }
+  const readmeLower = lower(readme);
+  const readmeRunsPython = (p) => (p.possibleEntryPoints || []).some((e) => new RegExp(`python3? ${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(readmeLower));
+  if (projects.some((p) => p.kind === "python" && !p.commands.some((c) => c.purpose === "run") && !readmeRunsPython(p)) && !docker.dockerfile) {
+    missing.push("No documented Python run command (entry point must be guessed)");
+  }
+  if (!envSources.length && paths.some((p) => /(^|\/)\.env$/.test(p))) {
+    missing.push("A .env file is committed to the repo (it may contain secrets) and there is no .env.example");
+  }
+  if (!tests.hasTestFolder && tests.testFiles === 0) missing.push("No automated tests found");
+  if (!ci.length) missing.push("No CI workflow (.github/workflows)");
+
+  const languages = [...new Set(projects.map((p) => (p.kind === "node" ? "JavaScript/TypeScript" : "Python")))];
+  const stack = [...new Set([...(meta.language ? [meta.language] : []), ...languages, ...projects.flatMap((p) => p.frameworks)])];
+
+  return {
+    repo: `${snapshot.owner}/${snapshot.repo}`,
+    sha: snapshot.sha,
+    description: meta.description || "",
+    homepage: meta.homepage || "",
+    license: meta.license || null,
+    archived: Boolean(meta.archived),
+    stack,
+    projects,
+    dockerCommands,
+    docker,
+    makeTargets: makeTargets.length ? { source: makefilePath, targets: makeTargets } : null,
+    envVars: envVars.slice(0, 40),
+    envSources,
+    deploy,
+    tests,
+    ci,
+    structure: describeStructure(paths, dirs),
+    fileCount: paths.length,
+    treeTruncated: Boolean(snapshot.treeTruncated),
+    readmePath: snapshot.readmePath || null,
+    missing,
+  };
+}
+
+/** Every command the guide is allowed to show without a warning. */
+function groundedCommands(facts, readme = "") {
+  const fromFacts = [
+    ...facts.projects.flatMap((p) => p.commands.flatMap((c) => [...c.cd, c.command])),
+    ...facts.dockerCommands.map((c) => c.command),
+    ...(facts.makeTargets ? facts.makeTargets.targets.map((t) => `make ${t}`) : []),
+    `git clone https://github.com/${facts.repo}.git`,
+    `cd ${facts.repo.split("/")[1]}`,
+  ];
+  return { fromFacts: new Set(fromFacts.map(normalizeCommand)), readme: normalizeCommand(readme) };
+}
+
+const normalizeCommand = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** A command is verified if it came from config files or appears in the README. */
+function isCommandGrounded(command, grounded) {
+  const c = normalizeCommand(command);
+  if (!c) return false;
+  if (grounded.fromFacts.has(c)) return true;
+  // Standard, harmless setup steps are always allowed:
+  //   copying an env example file, activating a virtualenv.
+  if (/^(cp|copy)\s+\S*\.env\S*\s+\S*\.env$/.test(c)) return true;
+  if (/^(source \.?venv\/bin\/activate|\.?\.?\\?\.?venv\\scripts\\activate(\.ps1|\.bat)?|\.venv\\scripts\\activate)$/.test(c)) return true;
+  return c.length >= 4 && grounded.readme.includes(c);
+}
+
+module.exports = {
+  extractFacts,
+  groundedCommands,
+  isCommandGrounded,
+  parseRequirements,
+  parsePyprojectDeps,
+  parseEnvExample,
+  parseMakeTargets,
+};

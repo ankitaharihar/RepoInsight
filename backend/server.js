@@ -9,6 +9,7 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const nodemailer = require("nodemailer");
 const jwt = require("jsonwebtoken");
+const { generateRepoGuide, RepoGuideError } = require("./repoGuide");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -358,6 +359,10 @@ app.get("/auth/me", (req, res) => {
 app.post("/auth/logout", (req, res) => {
   res.clearCookie("oauth_user", COOKIE_OPTIONS);
   return res.json({ ok: true });
+});
+
+app.get("/", (req, res) => {
+  return res.json({ ok: true, message: "RepoInsight API is running. The website is the frontend app." });
 });
 
 app.get("/api", (req, res) => {
@@ -886,6 +891,45 @@ app.get("/api/github/:username/insights", async (req, res) => {
     return res.json(payload);
   } catch (error) {
     return forwardGitHubError(res, error, "Failed to fetch user insights");
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Repo Guide: explains how to set up and use any public repository.
+// Login is required and each user gets a daily quota, because every new guide
+// costs GitHub API calls and an LLM request. Cached results don't use quota.
+// (This quota is also the future Free vs Pro boundary.)
+// ---------------------------------------------------------------------------
+const REPO_GUIDE_DAILY_LIMIT = parseBoundedNumber(process.env.REPO_GUIDE_DAILY_LIMIT, 5, 1, 1000);
+const repoGuideUsage = new Map(); // key: userId:YYYY-MM-DD -> count
+
+const todayKey = (userId) => `${userId}:${new Date().toISOString().slice(0, 10)}`;
+const getRepoGuideUsage = (userId) => repoGuideUsage.get(todayKey(userId)) || 0;
+const addRepoGuideUsage = (userId) => {
+  const key = todayKey(userId);
+  repoGuideUsage.set(key, (repoGuideUsage.get(key) || 0) + 1);
+  if (repoGuideUsage.size > 10000) repoGuideUsage.clear();
+};
+
+app.get("/api/repo-guide", requireAuthUser, async (req, res) => {
+  const userId = req.authUser.id;
+  const used = getRepoGuideUsage(userId);
+
+  if (used >= REPO_GUIDE_DAILY_LIMIT) {
+    return res.status(429).json({
+      message: `You have used all ${REPO_GUIDE_DAILY_LIMIT} free Repo Guides for today. Come back tomorrow!`,
+      usage: { used, limit: REPO_GUIDE_DAILY_LIMIT },
+    });
+  }
+
+  try {
+    const { result, cached } = await generateRepoGuide(req.query.repo, { githubClient });
+    if (!cached) addRepoGuideUsage(userId);
+    return res.json({ ...result, cached, usage: { used: getRepoGuideUsage(userId), limit: REPO_GUIDE_DAILY_LIMIT } });
+  } catch (error) {
+    if (error instanceof RepoGuideError) return res.status(error.status).json({ message: error.message });
+    console.error("Repo guide error:", error);
+    return res.status(500).json({ message: "Failed to generate the repo guide" });
   }
 });
 

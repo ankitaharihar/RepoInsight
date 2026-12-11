@@ -38,7 +38,9 @@ Create `backend/.env` with at least:
 Optional / production:
 
 - `MONGO_URI` (optional; remembers which users already got the welcome email)
-- `GITHUB_TOKEN` (improves GitHub rate limits)
+- `GITHUB_TOKEN` (improves GitHub rate limits: 60 → 5,000 requests/hour)
+- `OPENROUTER_API_KEY` (Repo Guide AI explanation; without it guides use repo files only)
+- `OPENROUTER_MODEL` (default `openrouter/free`), `REPO_GUIDE_DAILY_LIMIT` (default 5)
 - Email: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS`, `EMAIL_FROM`, `EMAIL_SECURE`
 
 If `MONGO_URI` is not provided, the list of known users is kept in memory and resets on restart.
@@ -51,8 +53,19 @@ npm test
 
 Security regression tests in `test/auth.test.js` check that forged cookies and wrongly signed tokens are rejected.
 
+## Repo Guide: how it works
+
+`GET /api/repo-guide?repo=<url or owner/name>` explains how to set up and use any public repository.
+
+1. **Fetch** (`repoGuide/github.js`): 4 GitHub REST calls (repo, commit SHA, file tree, README). Config files such as `package.json`, `requirements.txt`, `Dockerfile` and `.env.example` are downloaded from `raw.githubusercontent.com`, which does not use the REST rate limit.
+2. **Extract facts** (`repoGuide/facts.js`, no AI): projects per folder, package manager, install/run/test commands, env variable *names* (values are never read), Docker, deploy configs, tests, CI and what is missing. Every fact records the file it came from.
+3. **Explain** (`repoGuide/llm.js`): the LLM gets only the facts and a README excerpt and must return JSON.
+4. **Validate**: commands not found in config files or the README are marked `verified: false`, env vars that don't exist are dropped, and the "missing" list always comes from the facts. If the model fails or no key is set, a facts-only guide is returned instead.
+5. **Cache** by `owner/repo@commitSHA` for 24 hours, so repeat requests cost nothing and don't use quota.
+
 ## Main Routes (summary)
 
+- Repo Guide: `GET /api/repo-guide?repo=owner/name` (login required, daily quota)
 - Auth: `/auth/github`, `/auth/google`, `/auth/me`, `/auth/logout`
 - GitHub data: `/api/github/:username`, `/api/github/:username/repos`, `/api/github/:username/languages`, `/api/github/:username/insights`, `/api/github/search/users`
 
