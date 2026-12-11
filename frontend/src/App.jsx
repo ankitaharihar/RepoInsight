@@ -4,6 +4,7 @@ import axios from 'axios'
 import './App.css'
 import Charts from './components/Charts'
 import RepoGuide from './components/RepoGuide'
+import { parseGitHubUsername } from './githubUsername'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 const AUTH_TOKEN_KEY = 'repoinsight_auth_token'
@@ -143,7 +144,8 @@ export default function App() {
     }
 
     const timer = setTimeout(async () => {
-      if (!query.trim()) {
+      // A pasted profile link needs no suggestions: Analyze reads the username from it.
+      if (!query.trim() || /github\.com|^https?:/i.test(query)) {
         setSuggestions([])
         setActiveIndex(-1)
         setSuggestionsLoading(false)
@@ -195,10 +197,17 @@ export default function App() {
   }
 
   const handleSearch = async (candidate = username) => {
-    const trimmed = candidate.trim()
+    const raw = candidate.trim()
 
-    if (!trimmed) {
+    if (!raw) {
       setError('Please enter a username')
+      return
+    }
+
+    // Accept "octocat", "@octocat" or "https://github.com/octocat" (people usually paste the URL).
+    const trimmed = parseGitHubUsername(raw)
+    if (!trimmed) {
+      setError('Enter a GitHub username like "octocat" or a profile link like https://github.com/octocat')
       return
     }
 
@@ -216,33 +225,29 @@ export default function App() {
       setActiveIndex(-1)
       setSuggestionsLoading(false)
 
-      const fetchProfile = async () => {
-        try {
-          return await axios.get(`${API_BASE_URL}/api/github/${trimmed}`)
-        } catch {
-          return axios.get(`${API_BASE_URL}/api/github?username=${encodeURIComponent(trimmed)}`)
-        }
-      }
-
-      const fetchRepos = async () => {
-        try {
-          return await axios.get(`${API_BASE_URL}/api/github/${trimmed}/repos?page=1&per_page=100`)
-        } catch {
-          return axios.get(`${API_BASE_URL}/api/repos?username=${encodeURIComponent(trimmed)}&page=1&per_page=100`)
-        }
-      }
-
-      const [profileRes, repoRes] = await Promise.all([fetchProfile(), fetchRepos()])
+      const [profileRes, repoRes] = await Promise.all([
+        axios.get(`${API_BASE_URL}/api/github/${encodeURIComponent(trimmed)}`),
+        axios.get(`${API_BASE_URL}/api/github/${encodeURIComponent(trimmed)}/repos?page=1&per_page=100`),
+      ])
       const normalizedRepos = Array.isArray(repoRes.data)
         ? repoRes.data
         : (repoRes.data?.data || [])
 
       setUserData(profileRes.data)
       setRepos(normalizedRepos)
-    } catch {
+    } catch (err) {
       // Preserve existing `userData`/`repos` on transient failures so
       // the previously-loaded profile remains visible while a new
       // fetch attempt fails. Only show an error message.
+      const status = err.response?.status
+      if (status === 404) {
+        setError(`No GitHub user called "${trimmed}". Check the spelling.`)
+        return
+      }
+      if (status === 403 || status === 429) {
+        setError('GitHub rate limit reached. Please try again in a few minutes.')
+        return
+      }
       setError('Failed to fetch data')
     } finally {
       setLoading(false)
