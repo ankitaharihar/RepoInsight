@@ -167,6 +167,7 @@ function extractNodeProject(path, content, pathSet) {
     frameworks: detectFrameworks(deps, NODE_FRAMEWORKS),
     scripts: Object.keys(scripts).slice(0, 15),
     nodeVersion: pkg.engines?.node || null,
+    workspaces: Array.isArray(pkg.workspaces) ? pkg.workspaces : Array.isArray(pkg.workspaces?.packages) ? pkg.workspaces.packages : [],
     commands: commands.map((c) => ({ ...c, cd: cdPrefix(dir) })),
     source: path,
   };
@@ -312,6 +313,16 @@ function extractFacts(snapshot) {
     if (project) projects.push(project);
   }
 
+  // Monorepo: packages listed in the root "workspaces" are installed by the root
+  // install, so they don't get their own install steps.
+  const rootNode = projects.find((p) => p.kind === "node" && p.dir === ".");
+  const workspaceGlobs = (rootNode?.workspaces || []).map((g) => String(g).replace(/^\.\//, "").replace(/\/+$/, ""));
+  const inWorkspace = (dir) =>
+    workspaceGlobs.some((g) => (g.endsWith("/*") ? dirOf(dir) === g.slice(0, -2) : g.endsWith("/**") ? dir.startsWith(g.slice(0, -2)) : dir === g));
+  for (const project of projects) {
+    if (project !== rootNode && inWorkspace(project.dir)) project.workspaceMember = true;
+  }
+
   // Python projects, one per folder that has a dependency file
   const pyDirs = new Set(
     Object.keys(files)
@@ -403,7 +414,7 @@ function extractFacts(snapshot) {
     tests,
     ci,
     structure: describeStructure(paths, dirs),
-    fileCount: paths.length,
+    fileCount: snapshot.totalFiles || paths.length,
     treeTruncated: Boolean(snapshot.treeTruncated),
     readmePath: snapshot.readmePath || null,
     missing,

@@ -41,7 +41,8 @@ function buildUserPrompt(facts, readme) {
     stack: facts.stack,
     // Big monorepos can have dozens of packages: the root and the first few are enough,
     // and a smaller prompt makes the free model answer faster.
-    projects: facts.projects.slice(0, 6),
+    projects: facts.projects.filter((p) => !p.workspaceMember).slice(0, 6),
+    monorepoWorkspaces: facts.projects.filter((p) => p.workspaceMember).map((p) => p.dir),
     dockerCommands: facts.dockerCommands,
     makeTargets: facts.makeTargets,
     envVars: facts.envVars,
@@ -173,7 +174,7 @@ function buildFallbackGuide(facts) {
     });
   }
 
-  for (const project of facts.projects.slice(0, 6)) {
+  for (const project of facts.projects.filter((p) => !p.workspaceMember).slice(0, 6)) {
     const label = project.dir === "." ? "the project" : `${project.dir}/`;
     const steps = project.commands.filter((c) => c.purpose !== "test" && c.purpose !== "run");
     const runSteps = project.commands.filter((c) => c.purpose === "run");
@@ -183,7 +184,11 @@ function buildFallbackGuide(facts) {
     setupSteps.push({
       title: `Install ${label} (${project.kind === "node" ? "Node.js" : "Python"})`,
       source: project.source,
-      note: usesVenv ? "The second command is for Windows. On macOS/Linux use: source .venv/bin/activate" : "",
+      note: usesVenv
+        ? "The second command is for Windows. On macOS/Linux use: source .venv/bin/activate"
+        : project.workspaces?.length
+          ? `Monorepo: this also installs the workspace packages (${project.workspaces.slice(0, 4).join(", ")}).`
+          : "",
       commands: [...project.commands[0].cd, ...steps.flatMap((c) => (c.purpose === "venv" ? [c.command, ".venv\\Scripts\\activate"] : [c.command]))].map((command) => ({ command, verified: true })),
     });
 

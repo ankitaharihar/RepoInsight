@@ -410,3 +410,40 @@ describe("real-world repo shapes", () => {
     assert.match(out.warning, /limit/);
   });
 });
+
+describe("big repos", () => {
+  test("root files survive a huge A-Z sorted tree", async () => {
+    const tree = [{ path: ".cbmignore", type: "blob" }];
+    for (let i = 0; i < 30000; i += 1) tree.push({ path: `docs/page-${String(i).padStart(5, "0")}.md`, type: "blob" });
+    tree.push({ path: "package.json", type: "blob" }, { path: "docs", type: "tree" });
+    const github = { get: async (url) => {
+      if (url === "/repos/o/big") return { data: { full_name: "o/big", default_branch: "main", html_url: "h", language: "TypeScript" } };
+      if (url.endsWith("/commits/main")) return { data: { sha: "s" } };
+      if (url.includes("/git/trees/")) return { data: { tree } };
+      throw Object.assign(new Error("404"), { response: { status: 404 } });
+    } };
+    const raw = { get: async (url) => ({ data: url.endsWith("/package.json") ? JSON.stringify({ scripts: { dev: "vite" } }) : "" }) };
+    const snapshot = await fetchRepoSnapshot({ owner: "o", repo: "big" }, github, { rawClient: raw });
+    const facts = extractFacts(snapshot);
+    assert.equal(facts.fileCount, 30002);
+    assert.ok(facts.projects.some((p) => p.dir === "." && p.commands.some((c) => c.command === "npm run dev")));
+  });
+
+  test("workspace packages don't get their own install steps", () => {
+    const facts = extractFacts({
+      owner: "o", repo: "mono", sha: "s", meta: {}, readme: "",
+      files: {
+        "package.json": JSON.stringify({ workspaces: ["packages/*", "server"], scripts: { dev: "turbo dev" } }),
+        "packages/ui/package.json": JSON.stringify({ name: "ui" }),
+        "server/package.json": JSON.stringify({ name: "server" }),
+        "plugin/package.json": JSON.stringify({ name: "plugin", scripts: { build: "tsc" } }),
+      },
+      paths: ["package.json", "packages/ui/package.json", "server/package.json", "plugin/package.json"], dirs: [],
+    });
+    const titles = buildFallbackGuide(facts).setupSteps.map((s) => s.title);
+    assert.ok(titles.includes("Install the project (Node.js)"));
+    assert.ok(titles.includes("Install plugin/ (Node.js)"), "non-workspace package kept");
+    assert.ok(!titles.some((t) => /packages\/ui|server\//.test(t)), titles.join(" | "));
+    assert.match(buildFallbackGuide(facts).setupSteps[1].note, /Monorepo/);
+  });
+});

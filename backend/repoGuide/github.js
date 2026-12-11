@@ -13,7 +13,7 @@ const MAX_FILE_BYTES = 20 * 1024;
 // project would silently disappear from the guide (big monorepos have 40 KB+ ones).
 const MAX_MANIFEST_BYTES = 256 * 1024;
 const isManifest = (path) => /(^|\/)(package\.json|pyproject\.toml)$/i.test(path);
-const MAX_TREE_PATHS = 5000;
+const MAX_TREE_PATHS = 20000;
 
 // Files that tell us how a project is installed, configured and run.
 const KEY_FILE_NAMES = new Set([
@@ -111,7 +111,14 @@ async function fetchRepoSnapshot({ owner, repo }, githubClient, { rawClient = ax
     params: { recursive: 1 },
   });
 
-  const entries = (tree.tree || []).slice(0, MAX_TREE_PATHS);
+  // GitHub lists the tree A-Z, so cutting it off at N entries used to drop root files
+  // like package.json in big repos (uppercase and "." names sort first). Keep the
+  // shallowest entries instead: setup files live near the root.
+  const allEntries = tree.tree || [];
+  const entries = [...allEntries]
+    .sort((a, b) => depthOf(a.path) - depthOf(b.path) || (a.path < b.path ? -1 : 1))
+    .slice(0, MAX_TREE_PATHS);
+  const totalFiles = allEntries.filter((e) => e.type === "blob").length;
   const paths = entries.filter((e) => e.type === "blob").map((e) => e.path);
   const dirs = entries.filter((e) => e.type === "tree").map((e) => e.path);
 
@@ -169,7 +176,8 @@ async function fetchRepoSnapshot({ owner, repo }, githubClient, { rawClient = ax
     },
     paths,
     dirs,
-    treeTruncated: Boolean(tree.truncated),
+    totalFiles,
+    treeTruncated: Boolean(tree.truncated) || allEntries.length > MAX_TREE_PATHS,
     readme,
     readmePath,
     files,
