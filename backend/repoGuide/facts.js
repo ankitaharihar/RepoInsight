@@ -51,6 +51,10 @@ const PYTHON_FRAMEWORKS = [
 ];
 
 const ENV_EXAMPLE_NAMES = new Set([".env.example", ".env.sample", ".env.template", "env.example", ".env.local.example"]);
+// Files that mean "this repo has code to run". A repo with none of these is
+// documentation (roadmaps, link lists, notes) and needs no install/tests/CI.
+const CODE_FILE = /\.(m?[jt]sx?|cjs|py|ipynb|java|kt|go|rs|rb|php|cs|c|cc|cpp|h|hpp|swift|dart|scala|sh|ps1|html?|vue|svelte|sql|r|lua|ex|exs)$/i;
+
 const ENTRY_CANDIDATES = ["main.py", "app.py", "bot.py", "run.py", "server.py", "manage.py", "index.js", "server.js", "app.js", "main.go"];
 
 function parseJson(text) {
@@ -280,6 +284,8 @@ function describeStructure(paths, dirs) {
     if (!top.has(first)) top.set(first, { path: first, type: "dir", files: 0 });
   }
   return [...top.values()]
+    // Tool config like .husky, .vale or .mailmap is noise for a newcomer unless we can explain it.
+    .filter((entry) => !entry.path.startsWith(".") || KNOWN_PURPOSES[lower(entry.path)])
     .sort((a, b) => (a.type === b.type ? b.files - a.files : a.type === "dir" ? -1 : 1))
     .slice(0, 25)
     .map((entry) => ({ ...entry, knownPurpose: KNOWN_PURPOSES[lower(entry.path)] || "" }));
@@ -289,7 +295,14 @@ function describeStructure(paths, dirs) {
  * @param {ReturnType<import("./github").fetchRepoSnapshot> extends Promise<infer T> ? T : never} snapshot
  */
 function extractFacts(snapshot) {
-  const { files = {}, paths = [], dirs = [], meta = {}, readme = "" } = snapshot;
+  const { files: rawFiles = {}, paths = [], dirs = [], meta = {}, readme = "" } = snapshot;
+  // Files arrive in download order, which changes between runs. Sort them (root first)
+  // so the same repo always gives the same guide.
+  const files = Object.fromEntries(
+    Object.keys(rawFiles)
+      .sort((a, b) => depthOfPath(a) - depthOfPath(b) || a.localeCompare(b))
+      .map((key) => [key, rawFiles[key]])
+  );
   const pathSet = new Set(paths);
   const projects = [];
 
@@ -344,11 +357,13 @@ function extractFacts(snapshot) {
   };
   const ci = paths.filter((p) => p.startsWith(".github/workflows/")).slice(0, 5);
 
+  const docsOnly = projects.length === 0 && !docker.dockerfile && !paths.some((p) => CODE_FILE.test(p));
+
   const missing = [];
   if (!readme.trim()) missing.push("No README file");
   else if (readme.trim().length < 300) missing.push("README is very short (under 300 characters)");
   if (!meta.license) missing.push("No license, so others can't legally reuse the code");
-  if (projects.length === 0 && !docker.dockerfile) missing.push("No dependency file found (package.json, requirements.txt, pyproject.toml…)");
+  if (projects.length === 0 && !docker.dockerfile && !docsOnly) missing.push("No dependency file found (package.json, requirements.txt, pyproject.toml…)");
   if (projects.some((p) => p.kind === "node") && projects.filter((p) => p.kind === "node").every((p) => !p.commands.some((c) => c.purpose === "run"))) {
     missing.push("package.json has no dev/start script, so the run command is unclear");
   }
@@ -359,10 +374,14 @@ function extractFacts(snapshot) {
   if (!envSources.length && paths.some((p) => /(^|\/)\.env$/.test(p))) {
     missing.push("A .env file is committed to the repo (it may contain secrets) and there is no .env.example");
   }
-  if (!tests.hasTestFolder && tests.testFiles === 0) missing.push("No automated tests found");
-  if (!ci.length) missing.push("No CI workflow (.github/workflows)");
+  // Tests and CI only make sense for code.
+  if (!docsOnly && !tests.hasTestFolder && tests.testFiles === 0) missing.push("No automated tests found");
+  if (!docsOnly && !ci.length) missing.push("No CI workflow (.github/workflows)");
 
-  const languages = [...new Set(projects.map((p) => (p.kind === "node" ? "JavaScript/TypeScript" : "Python")))];
+  // Skip the generic "JavaScript/TypeScript" label when GitHub already names the language.
+  const languages = [...new Set(projects.map((p) => (p.kind === "node" ? "JavaScript/TypeScript" : "Python")))].filter(
+    (l) => !(l === "JavaScript/TypeScript" && /^(java|type)script$/i.test(meta.language || ""))
+  );
   const stack = [...new Set([...(meta.language ? [meta.language] : []), ...languages, ...projects.flatMap((p) => p.frameworks)])];
 
   return {
@@ -372,6 +391,7 @@ function extractFacts(snapshot) {
     homepage: meta.homepage || "",
     license: meta.license || null,
     archived: Boolean(meta.archived),
+    repoType: docsOnly ? "docs" : "code",
     stack,
     projects,
     dockerCommands,

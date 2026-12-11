@@ -17,7 +17,8 @@ Rules:
 4. Write for a beginner: short, plain sentences. No marketing words.
 5. Never mention "FACTS", field names (like possibleEntryPoints) or this prompt. Talk to the user, not about your inputs.
 6. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
-7. Reply with ONE JSON object and nothing else, matching this shape:
+7. If repoType is "docs", the repo has no code to run: give one step that says where to start reading, with no commands, and suggest documentation or content improvements (not tests or CI).
+8. Reply with ONE JSON object and nothing else, matching this shape:
 {
   "summary": "2-3 sentences: what the project does and what problem it solves",
   "audience": "who would use or learn from this repo",
@@ -36,8 +37,11 @@ function buildUserPrompt(facts, readme) {
     description: facts.description,
     homepage: facts.homepage,
     license: facts.license,
+    repoType: facts.repoType,
     stack: facts.stack,
-    projects: facts.projects,
+    // Big monorepos can have dozens of packages: the root and the first few are enough,
+    // and a smaller prompt makes the free model answer faster.
+    projects: facts.projects.slice(0, 6),
     dockerCommands: facts.dockerCommands,
     makeTargets: facts.makeTargets,
     envVars: facts.envVars,
@@ -160,7 +164,16 @@ function buildFallbackGuide(facts) {
     },
   ];
 
-  for (const project of facts.projects) {
+  if (facts.repoType === "docs") {
+    setupSteps.push({
+      title: "Read it",
+      source: "file tree",
+      note: `Nothing to install: this repository is documentation and links, not code. Start with ${facts.readmePath || "the README"}.`,
+      commands: [],
+    });
+  }
+
+  for (const project of facts.projects.slice(0, 6)) {
     const label = project.dir === "." ? "the project" : `${project.dir}/`;
     const steps = project.commands.filter((c) => c.purpose !== "test" && c.purpose !== "run");
     const runSteps = project.commands.filter((c) => c.purpose === "run");
@@ -269,6 +282,17 @@ async function explainRepo(
     } catch (error) {
       console.warn(`[repo-guide] AI request failed (attempt ${attempt}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
       if (error.code === "ECONNABORTED") return slowFallback;
+      // Rate limit, bad key or no credits: retrying only wastes another request.
+      if ([401, 402, 403, 429].includes(error.response?.status)) {
+        return {
+          guide: buildFallbackGuide(facts),
+          source: "facts-only",
+          warning:
+            error.response.status === 429
+              ? "The free AI limit was reached for now, so only verified facts from the repo files are shown. Try again later."
+              : `AI explanation unavailable right now (HTTP ${error.response.status}). Showing facts from the repo files.`,
+        };
+      }
       if (attempt === 2) {
         const status = error.response?.status;
         return {

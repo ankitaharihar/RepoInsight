@@ -348,3 +348,65 @@ describe("store (memory fallback, no MongoDB)", () => {
     assert.deepEqual(await store.cacheGet("a@1"), { ok: true });
   });
 });
+
+describe("real-world repo shapes", () => {
+
+  test("a big root package.json is read whole (monorepo main app is not lost)", async () => {
+    const scripts = { dev: "next dev", start: "next start" };
+    for (let i = 0; i < 900; i += 1) scripts[`task:${i}`] = `node scripts/task-${i}.js --with-a-long-argument`;
+    const bigPkg = JSON.stringify({ name: "omni", scripts }, null, 2);
+    assert.ok(bigPkg.length > 40 * 1024);
+    const repoMeta = { full_name: "o/omni", default_branch: "main", description: "x", html_url: "h", license: { spdx_id: "MIT" }, language: "TypeScript" };
+    const paths = ["package.json", "packages/plugin/package.json", ".husky/pre-commit", ".mailmap", ".env.example", "src/index.ts"];
+    const github = { get: async (url) => {
+      if (url === "/repos/o/omni") return { data: repoMeta };
+      if (url.endsWith("/commits/main")) return { data: { sha: "s1" } };
+      if (url.includes("/git/trees/")) return { data: { tree: paths.map((path) => ({ path, type: "blob" })).concat([{ path: ".husky", type: "tree" }, { path: "src", type: "tree" }, { path: "packages", type: "tree" }]) } };
+      if (url.endsWith("/readme")) return { data: "# Omni\n" + "x".repeat(400) };
+      throw Object.assign(new Error("404"), { response: { status: 404 } });
+    } };
+    const files = { "package.json": bigPkg, "packages/plugin/package.json": JSON.stringify({ name: "plugin", scripts: { build: "tsc" } }), ".env.example": "PORT=3000" };
+    // Answer slowest-first, so download order differs from path order.
+    const raw = { get: async (url) => {
+      const path = decodeURIComponent(url.split("/s1/")[1]);
+      await new Promise((r) => setTimeout(r, path === "package.json" ? 20 : 1));
+      return { data: files[path] ?? "" };
+    } };
+    const snapshot = await fetchRepoSnapshot({ owner: "o", repo: "omni" }, github, { rawClient: raw });
+    const facts = extractFacts(snapshot);
+    assert.equal(facts.projects[0].dir, ".", "root project comes first");
+    assert.ok(facts.projects[0].commands.some((c) => c.purpose === "run"), "root dev script found");
+    assert.ok(!facts.missing.some((m) => /no dev\/start/.test(m)));
+    assert.ok(!facts.structure.some((s) => s.path === ".husky" || s.path === ".mailmap"), "unexplained dotfiles hidden");
+    assert.ok(facts.structure.some((s) => s.path === ".env.example"), "explained dotfiles kept");
+    assert.deepEqual(facts.stack.filter((s) => /script/i.test(s)), ["TypeScript"], "no duplicate language label");
+  });
+
+  test("a docs-only repo gets no install/tests/CI complaints", () => {
+    const facts = extractFacts({
+      owner: "a", repo: "roadmap", sha: "x", meta: { description: "Roadmap links" }, readme: "# Roadmap\n" + "link ".repeat(100),
+      readmePath: "README.md", files: {}, paths: ["README.md", "images/a.png", "skill-based/devops.md"], dirs: ["images", "skill-based"],
+    });
+    assert.equal(facts.repoType, "docs");
+    assert.ok(!facts.missing.some((m) => /dependency|tests|CI/.test(m)), facts.missing.join(" | "));
+    assert.ok(facts.missing.some((m) => /license/i.test(m)), "license is still flagged");
+    const guide = buildFallbackGuide(facts);
+    assert.equal(guide.setupSteps[1].title, "Read it");
+    assert.match(guide.setupSteps[1].note, /Nothing to install/);
+  });
+
+  test("a code repo without tests is still flagged", () => {
+    const facts = extractFacts({ owner: "a", repo: "b", sha: "x", meta: {}, readme: "", files: {}, paths: ["index.html", "app.js"], dirs: [] });
+    assert.equal(facts.repoType, "code");
+    assert.ok(facts.missing.some((m) => /tests/.test(m)));
+  });
+
+  test("does not retry when the AI rate limit is hit", async () => {
+    let calls = 0;
+    const http = { post: async () => { calls += 1; throw Object.assign(new Error("429"), { response: { status: 429, data: {} } }); } };
+    const out = await explainRepo(extractFacts(SNAPSHOT), "", { apiKey: "k", http, deadline: Date.now() + 50000 });
+    assert.equal(calls, 1);
+    assert.equal(out.source, "facts-only");
+    assert.match(out.warning, /limit/);
+  });
+});

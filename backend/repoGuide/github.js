@@ -9,6 +9,10 @@ const axios = require("axios");
 
 const MAX_KEY_FILES = 25;
 const MAX_FILE_BYTES = 20 * 1024;
+// Manifests must be read whole: a cut-off package.json is not valid JSON, and the
+// project would silently disappear from the guide (big monorepos have 40 KB+ ones).
+const MAX_MANIFEST_BYTES = 256 * 1024;
+const isManifest = (path) => /(^|\/)(package\.json|pyproject\.toml)$/i.test(path);
 const MAX_TREE_PATHS = 5000;
 
 // Files that tell us how a project is installed, configured and run.
@@ -140,7 +144,7 @@ async function fetchRepoSnapshot({ owner, repo }, githubClient, { rawClient = ax
           transformResponse: [(body) => body],
           timeout: 8000,
         });
-        files[path] = String(data || "").slice(0, MAX_FILE_BYTES);
+        files[path] = String(data || "").slice(0, isManifest(path) ? MAX_MANIFEST_BYTES : MAX_FILE_BYTES);
       } catch {
         // A file we can't read is simply left out; facts will say what's missing.
       }
