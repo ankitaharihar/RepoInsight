@@ -232,3 +232,24 @@ describe("fetchRepoSnapshot + generateRepoGuide", () => {
     await assert.rejects(generateRepoGuide("not a repo", { githubClient: notFound, rawClient }), { status: 400 });
   });
 });
+
+describe("facts-only guide quality", () => {
+  test("uses README run commands, skips test files, adds venv activation and file purposes", () => {
+    const snap = {
+      ...SNAPSHOT,
+      readme: "Start with `python worker/main.py`. Tests: `python worker/test_jobs.py`",
+      paths: [...SNAPSHOT.paths, "worker/test_jobs.py"],
+    };
+    const facts = extractFacts(snap);
+    const worker = facts.projects.find((p) => p.dir === "worker");
+    assert.deepEqual(worker.readmeRunCommands, ["python worker/main.py"]);
+    assert.ok(!facts.missing.some((m) => m.includes("Python run command")));
+
+    const guide = buildFallbackGuide(facts);
+    const commands = guide.setupSteps.flatMap((s) => s.commands.map((c) => c.command));
+    assert.ok(commands.includes(".venv\\Scripts\\activate"));
+    assert.ok(commands.includes("python worker/main.py"));
+    assert.ok(!commands.includes("python worker/test_jobs.py"));
+    assert.equal(guide.structure.find((s) => s.path === "README.md").purpose, "Project documentation: start here");
+  });
+});

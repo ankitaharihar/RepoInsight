@@ -168,7 +168,7 @@ function extractNodeProject(path, content, pathSet) {
   };
 }
 
-function extractPythonProject(dir, files, pathSet) {
+function extractPythonProject(dir, files, pathSet, readme = "") {
   const reqPath = joinPath(dir, "requirements.txt");
   const pyprojectPath = joinPath(dir, "pyproject.toml");
   const pipfilePath = joinPath(dir, "Pipfile");
@@ -197,6 +197,14 @@ function extractPythonProject(dir, files, pathSet) {
     commands.push({ purpose: "install", command: "pip install -e .", source: pyprojectPath });
   }
 
+  // Run commands for this project that the README documents (e.g. "python bot/bot.py").
+  const readmeRunCommands = [];
+  for (const m of String(readme).matchAll(/\bpython3?\s+((?:[\w.-]+\/)*[\w.-]+\.py)\b/g)) {
+    const command = m[0];
+    const isTestFile = /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(m[1]);
+    if (pathSet.has(m[1]) && !isTestFile && !readmeRunCommands.includes(command)) readmeRunCommands.push(command);
+  }
+
   const managePath = joinPath(dir, "manage.py");
   if (pathSet.has(managePath)) {
     commands.push({ purpose: "run", command: "python manage.py runserver", source: managePath });
@@ -221,10 +229,42 @@ function extractPythonProject(dir, files, pathSet) {
     frameworks: detectFrameworks(deps, PYTHON_FRAMEWORKS),
     dependencyCount: deps.length,
     possibleEntryPoints: entryPoints,
+    readmeRunCommands: readmeRunCommands.slice(0, 4),
     commands: commands.map((c) => ({ ...c, cd: cdPrefix(dir) })),
     source: hasReq ? reqPath : hasPyproject ? pyprojectPath : pipfilePath,
   };
 }
+
+// Plain-language purpose for common files and folders (no AI needed).
+const KNOWN_PURPOSES = {
+  "readme.md": "Project documentation: start here",
+  license: "License: the rules for reusing this code",
+  "license.md": "License: the rules for reusing this code",
+  ".gitignore": "Files Git should not track (secrets, build output, dependencies)",
+  "requirements.txt": "Python dependencies (installed with pip)",
+  "pyproject.toml": "Python project settings and dependencies",
+  "package.json": "Node.js dependencies and scripts",
+  "package-lock.json": "Exact versions of Node.js dependencies",
+  ".env.example": "Example environment variables: copy to .env and fill in",
+  ".env.template": "Example environment variables: copy to .env and fill in",
+  ".env.sample": "Example environment variables: copy to .env and fill in",
+  dockerfile: "Instructions to build a Docker image of the app",
+  "docker-compose.yml": "Runs the app (and its services) with Docker Compose",
+  makefile: "Shortcut commands (run with make <target>)",
+  "vercel.json": "Deployment settings for Vercel",
+  "netlify.toml": "Deployment settings for Netlify",
+  procfile: "Start command for Heroku/Railway-style hosting",
+  ".github": "GitHub settings, e.g. CI workflows",
+  src: "Main source code",
+  tests: "Automated tests",
+  test: "Automated tests",
+  docs: "Documentation",
+  frontend: "Frontend (user interface) code",
+  backend: "Backend (server/API) code",
+  api: "API / serverless function code",
+  public: "Static files served as-is (images, icons)",
+  scripts: "Helper scripts",
+};
 
 function describeStructure(paths, dirs) {
   const top = new Map();
@@ -241,7 +281,8 @@ function describeStructure(paths, dirs) {
   }
   return [...top.values()]
     .sort((a, b) => (a.type === b.type ? b.files - a.files : a.type === "dir" ? -1 : 1))
-    .slice(0, 25);
+    .slice(0, 25)
+    .map((entry) => ({ ...entry, knownPurpose: KNOWN_PURPOSES[lower(entry.path)] || "" }));
 }
 
 /**
@@ -265,7 +306,7 @@ function extractFacts(snapshot) {
       .map(dirOf)
   );
   for (const dir of pyDirs) {
-    const project = extractPythonProject(dir, files, pathSet);
+    const project = extractPythonProject(dir, files, pathSet, readme);
     if (project) projects.push(project);
   }
 
@@ -311,8 +352,7 @@ function extractFacts(snapshot) {
   if (projects.some((p) => p.kind === "node") && projects.filter((p) => p.kind === "node").every((p) => !p.commands.some((c) => c.purpose === "run"))) {
     missing.push("package.json has no dev/start script, so the run command is unclear");
   }
-  const readmeLower = lower(readme);
-  const readmeRunsPython = (p) => (p.possibleEntryPoints || []).some((e) => new RegExp(`python3? ${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(readmeLower));
+  const readmeRunsPython = (p) => (p.readmeRunCommands || []).length > 0;
   if (projects.some((p) => p.kind === "python" && !p.commands.some((c) => c.purpose === "run") && !readmeRunsPython(p)) && !docker.dockerfile) {
     missing.push("No documented Python run command (entry point must be guessed)");
   }
@@ -354,6 +394,7 @@ function extractFacts(snapshot) {
 function groundedCommands(facts, readme = "") {
   const fromFacts = [
     ...facts.projects.flatMap((p) => p.commands.flatMap((c) => [...c.cd, c.command])),
+    ...facts.projects.flatMap((p) => p.readmeRunCommands || []),
     ...facts.dockerCommands.map((c) => c.command),
     ...(facts.makeTargets ? facts.makeTargets.targets.map((t) => `make ${t}`) : []),
     `git clone https://github.com/${facts.repo}.git`,

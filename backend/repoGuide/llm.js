@@ -108,6 +108,7 @@ function validateGuide(candidate, facts, readme) {
   const structure = (Array.isArray(candidate.structure) ? candidate.structure : [])
     .map((s) => ({ path: asString(s?.path, 120).replace(/\/+$/, ""), purpose: asString(s?.purpose, 200) }))
     .filter((s) => s.path && knownTopLevel.has(s.path.split("/")[0]))
+    .map((s) => ({ ...s, purpose: s.purpose || facts.structure.find((f) => f.path === s.path)?.knownPurpose || "" }))
     .slice(0, 15);
 
   const summary = asString(candidate.summary, 600);
@@ -141,17 +142,34 @@ function buildFallbackGuide(facts) {
 
   for (const project of facts.projects) {
     const label = project.dir === "." ? "the project" : `${project.dir}/`;
-    const steps = project.commands.filter((c) => c.purpose !== "test");
-    if (!steps.length) continue;
+    const steps = project.commands.filter((c) => c.purpose !== "test" && c.purpose !== "run");
+    const runSteps = project.commands.filter((c) => c.purpose === "run");
+    if (!steps.length && !runSteps.length) continue;
+    const usesVenv = steps.some((c) => c.purpose === "venv");
+
     setupSteps.push({
-      title: `Install and run ${label} (${project.kind === "node" ? "Node.js" : "Python"})`,
+      title: `Install ${label} (${project.kind === "node" ? "Node.js" : "Python"})`,
       source: project.source,
-      note:
-        project.kind === "python" && !project.commands.some((c) => c.purpose === "run") && project.possibleEntryPoints?.length
-          ? `No run command is documented. Likely entry points: ${project.possibleEntryPoints.join(", ")}`
-          : "",
-      commands: [...project.commands[0].cd, ...steps.map((c) => c.command)].map((command) => ({ command, verified: true })),
+      note: usesVenv ? "The second command is for Windows. On macOS/Linux use: source .venv/bin/activate" : "",
+      commands: [...project.commands[0].cd, ...steps.flatMap((c) => (c.purpose === "venv" ? [c.command, ".venv\\Scripts\\activate"] : [c.command]))].map((command) => ({ command, verified: true })),
     });
+
+    const readmeRuns = project.readmeRunCommands || [];
+    if (runSteps.length || readmeRuns.length) {
+      setupSteps.push({
+        title: `Run ${label}`,
+        source: runSteps.length ? runSteps[0].source : "README",
+        note: "",
+        commands: [...runSteps.map((c) => c.command), ...readmeRuns].map((command) => ({ command, verified: true })),
+      });
+    } else if (project.possibleEntryPoints?.length) {
+      setupSteps.push({
+        title: `Run ${label}`,
+        source: "file tree",
+        note: `No run command is documented. Likely entry points: ${project.possibleEntryPoints.join(", ")}`,
+        commands: [],
+      });
+    }
   }
 
   for (const c of facts.dockerCommands) {
@@ -164,7 +182,7 @@ function buildFallbackGuide(facts) {
     techStack: facts.stack,
     setupSteps,
     envVars: facts.envVars.map((v) => ({ name: v.name, purpose: "", whereToGet: "", source: v.source })),
-    structure: facts.structure.map((s) => ({ path: s.path, purpose: "" })),
+    structure: facts.structure.map((s) => ({ path: s.path, purpose: s.knownPurpose || "" })),
     howToUse: [],
     firstContribution: [],
     openQuestions: [],
