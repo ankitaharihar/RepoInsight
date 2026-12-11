@@ -261,3 +261,24 @@ describe("facts-only guide quality", () => {
     assert.equal(guide.structure.find((s) => s.path === "README.md").purpose, "Project documentation: start here");
   });
 });
+
+describe("model output clean-up", () => {
+  const facts = extractFacts(SNAPSHOT);
+  test("'# comment' lines become labels, never unverified commands", () => {
+    const guide = validateGuide({ summary: "Shop.", setup_steps: [{ title: "Env", commands: ["# Windows", "copy .env.example .env", "# Then edit .env"] }] }, facts, "");
+    const cmds = guide.setupSteps[0].commands;
+    assert.deepEqual(cmds.filter((c) => c.comment).map((c) => c.command), ["Windows", "Then edit .env"]);
+    assert.ok(cmds.every((c) => c.verified));
+  });
+
+  test("internal prompt words like FACTS never reach the user", () => {
+    const guide = validateGuide({
+      summary: "Shop app.",
+      setup_steps: [{ title: "Install", commands: ["yarn install"], note: "Command from FACTS.commands (venv) and README." }],
+      first_contribution: ["Add CI (missing per FACTS.missing) to run tests."],
+    }, facts, "");
+    const text = JSON.stringify(guide);
+    assert.ok(!/FACTS/.test(text), text);
+    assert.equal(guide.firstContribution[0], "Add CI to run tests.");
+  });
+});

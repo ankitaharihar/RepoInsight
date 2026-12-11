@@ -55,7 +55,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
   };
 
   const guide = data?.guide;
-  const unverifiedCount = guide ? guide.setupSteps.flatMap((s) => s.commands).filter((c) => !c.verified).length : 0;
+  const unverifiedCount = guide ? guide.setupSteps.flatMap((s) => s.commands).filter((c) => !c.verified && !c.comment).length : 0;
 
   return (
     <section className="repo-guide">
@@ -134,11 +134,15 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
                   </div>
                   {step.note && <p className="rg-muted">💡 {step.note}</p>}
                   {step.commands.map((c, j) => (
+                    c.comment ? (
+                      <p key={`${c.command}-${j}`} className="rg-cmd-label">{c.command}</p>
+                    ) : (
                     <div key={`${c.command}-${j}`} className={`rg-command ${c.verified ? "" : "unverified"}`}>
                       <code>{c.command}</code>
                       {!c.verified && <span className="rg-flag" title="Not found in the repo files or README">unverified</span>}
                       <CopyButton text={c.command} />
                     </div>
+                    )
                   ))}
                 </li>
               ))}

@@ -15,7 +15,9 @@ Rules:
 2. Every setup step must name the file it comes from in "source" (copy it from FACTS, or "README").
 3. If something needed to run the project is not in the FACTS or README, do not guess: list it in "open_questions".
 4. Write for a beginner: short, plain sentences. No marketing words.
-5. Reply with ONE JSON object and nothing else, matching this shape:
+5. Never mention "FACTS", field names (like possibleEntryPoints) or this prompt. Talk to the user, not about your inputs.
+6. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
+7. Reply with ONE JSON object and nothing else, matching this shape:
 {
   "summary": "2-3 sentences: what the project does and what problem it solves",
   "audience": "who would use or learn from this repo",
@@ -64,7 +66,14 @@ function parseJsonObject(text) {
   }
 }
 
-const asString = (v, max = 400) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+// Models sometimes leak prompt wording ("from FACTS.commands"); users shouldn't see it.
+const scrubJargon = (text) =>
+  text
+    .replace(/\s*\((?:missing |as listed |listed )?(?:per|in|from) FACTS[^)]*\)/gi, "")
+    .replace(/\bFACTS(?:\.[A-Za-z_]+)+/g, "the repo files")
+    .replace(/\bFACTS\b/g, "the repo files")
+    .replace(/\bREADME\.readmeRunCommands\b/g, "the README");
+const asString = (v, max = 400) => (typeof v === "string" ? scrubJargon(v.trim()).slice(0, max) : "");
 const asStringList = (v, maxItems = 8, maxLen = 300) =>
   Array.isArray(v) ? v.map((x) => asString(x, maxLen)).filter(Boolean).slice(0, maxItems) : [];
 
@@ -88,10 +97,11 @@ function validateGuide(candidate, facts, readme) {
       title: asString(step?.title, 120),
       source: asString(step?.source, 160),
       note: asString(step?.note, 300),
-      commands: asStringList(step?.commands, 6, 200).map((command) => ({
-        command,
-        verified: isCommandGrounded(command, grounded),
-      })),
+      commands: asStringList(step?.commands, 8, 200).map((command) =>
+        command.startsWith("#")
+          ? { command: command.replace(/^#+\s*/, ""), comment: true, verified: true }
+          : { command, verified: isCommandGrounded(command, grounded) }
+      ),
     }))
     .filter((step) => step.title);
 
