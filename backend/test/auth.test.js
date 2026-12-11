@@ -6,7 +6,7 @@ const jwt = require("jsonwebtoken");
 
 process.env.JWT_SECRET = "test-secret-only-for-tests";
 process.env.NODE_ENV = "test";
-delete process.env.MONGO_URI;
+process.env.MONGO_URI = ""; // empty string: dotenv will not override it, so tests never touch a real database
 
 const app = require("../server");
 
