@@ -1,30 +1,19 @@
 // Repo Guide: "paste a repo URL, get a grounded, step-by-step guide".
 //
 // Pipeline: parse URL -> fetch snapshot (GitHub) -> extract facts (code, no AI)
-//           -> explain with LLM -> validate against facts -> cache by commit SHA.
+//           -> explain with LLM -> validate against facts -> cache by commit SHA
+//           (MongoDB when available, see store.js).
 
 const { parseRepoInput, fetchRepoSnapshot } = require("./github");
 const { extractFacts } = require("./facts");
 const { explainRepo } = require("./llm");
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const CACHE_MAX_ENTRIES = 200;
-const guideCache = new Map(); // key: owner/repo@sha (lower-case)
+const store = require("./store");
+const { buildFallbackGuide } = require("./llm");
 
-function cacheGet(key) {
-  const hit = guideCache.get(key);
-  if (!hit) return null;
-  if (Date.now() - hit.at > CACHE_TTL_MS) {
-    guideCache.delete(key);
-    return null;
-  }
-  return hit.value;
-}
-
-function cacheSet(key, value) {
-  if (guideCache.size >= CACHE_MAX_ENTRIES) guideCache.delete(guideCache.keys().next().value);
-  guideCache.set(key, { at: Date.now(), value });
-}
+// Vercel stops the function at 60s (vercel.json maxDuration). Keep the whole
+// request under that so the user always gets an answer, even a facts-only one.
+const TOTAL_BUDGET_MS = 52000;
 
 class RepoGuideError extends Error {
   constructor(status, message) {
@@ -36,7 +25,8 @@ class RepoGuideError extends Error {
 /**
  * @returns {Promise<{ result: object, cached: boolean }>}
  */
-async function generateRepoGuide(input, { githubClient, rawClient, explain = explainRepo } = {}) {
+async function generateRepoGuide(input, { githubClient, rawClient, explain = explainRepo, cache = store, factsOnly = false } = {}) {
+  const startedAt = Date.now();
   const ref = parseRepoInput(input);
   if (!ref) throw new RepoGuideError(400, "Enter a GitHub repository like owner/repo or https://github.com/owner/repo");
 
@@ -52,11 +42,14 @@ async function generateRepoGuide(input, { githubClient, rawClient, explain = exp
   }
 
   const key = `${snapshot.owner}/${snapshot.repo}@${snapshot.sha}`.toLowerCase();
-  const cached = cacheGet(key);
+  const cached = await cache.cacheGet(key);
   if (cached) return { result: cached, cached: true };
 
   const facts = extractFacts(snapshot);
-  const { guide, source, model, warning } = await explain(facts, snapshot.readme);
+  // factsOnly: instant preview built without the AI (shown while the AI writes).
+  const { guide, source, model, warning } = factsOnly
+    ? { guide: buildFallbackGuide(facts), source: "facts-only" }
+    : await explain(facts, snapshot.readme, { deadline: startedAt + TOTAL_BUDGET_MS });
 
   const result = {
     repo: facts.repo,
@@ -84,8 +77,8 @@ async function generateRepoGuide(input, { githubClient, rawClient, explain = exp
   };
 
   // Only cache AI results: a facts-only fallback should be retried next time.
-  if (source === "ai") cacheSet(key, result);
+  if (source === "ai") await cache.cacheSet(key, result);
   return { result, cached: false };
 }
 
-module.exports = { generateRepoGuide, RepoGuideError, _guideCache: guideCache };
+module.exports = { generateRepoGuide, RepoGuideError };

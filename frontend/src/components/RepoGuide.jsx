@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import axios from "axios";
 
 // Paste a GitHub repo URL -> get a step-by-step guide that is checked
@@ -33,8 +33,10 @@ function SourceChip({ source }) {
 
 export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
   const [loading, setLoading] = useState(false);
+  const [aiPending, setAiPending] = useState(false);
   const [error, setError] = useState("");
   const [data, setData] = useState(null);
+  const runId = useRef(0);
 
   const runGuide = async (value = repoInput) => {
     const repo = String(value || "").trim();
@@ -42,15 +44,38 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
       setError("Paste a GitHub repository URL, for example https://github.com/vitejs/vite");
       return;
     }
+    const id = ++runId.current; // ignore answers from an older search
     setLoading(true);
+    setAiPending(false);
     setError("");
+    setData(null);
+
+    // Step 1 (~2s): verified steps straight from the repo files, no AI, no quota.
     try {
-      const res = await axios.get(`${apiBaseUrl}/api/repo-guide`, { params: { repo }, timeout: 90000 });
+      const preview = await axios.get(`${apiBaseUrl}/api/repo-guide`, { params: { repo, mode: "facts" }, timeout: 30000 });
+      if (id !== runId.current) return;
+      setData(preview.data);
+      setLoading(false);
+      if (preview.data.cached) return; // the full AI guide for this commit is already saved
+    } catch (err) {
+      if (id !== runId.current) return;
+      setError(err.response?.data?.message || "Could not read this repository. Please try again.");
+      setLoading(false);
+      return;
+    }
+
+    // Step 2 (20-50s): AI explanation, checked against the same files.
+    setAiPending(true);
+    try {
+      const res = await axios.get(`${apiBaseUrl}/api/repo-guide`, { params: { repo }, timeout: 70000 });
+      if (id !== runId.current) return;
       setData(res.data);
     } catch (err) {
-      setError(err.response?.data?.message || "Could not generate the guide. Please try again.");
+      if (id !== runId.current) return;
+      const message = err.response?.data?.message || "The AI explanation did not arrive in time.";
+      setData((prev) => (prev ? { ...prev, warning: `${message} The steps below come straight from the repo files.` } : prev));
     } finally {
-      setLoading(false);
+      if (id === runId.current) setAiPending(false);
     }
   };
 
@@ -81,7 +106,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
             </button>
           </div>
           {error && <p className="error-message">{error}</p>}
-          {loading && <p className="rg-muted">Reading config files and README, then writing your guide. This can take up to a minute.</p>}
+          {loading && <p className="rg-muted">Reading the config files and README…</p>}
         </div>
       </div>
 
@@ -99,10 +124,11 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
             </div>
             <div className="rg-badges">
               <span className={`rg-badge ${data.generatedBy === "ai" ? "ai" : "facts"}`}>
-                {data.generatedBy === "ai" ? "AI explanation, checked against repo files" : "Facts from repo files only"}
+                {data.generatedBy === "ai" ? "AI explanation, checked against repo files" : aiPending ? "Quick guide from repo files" : "Facts from repo files only"}
               </span>
               {data.cached && <span className="rg-badge">cached</span>}
-              {data.usage && <span className="rg-badge">{data.usage.limit - data.usage.used} guides left today</span>}
+              {aiPending && <span className="rg-badge ai rg-pulse">✨ AI is writing a fuller explanation…</span>}
+              {data.usage && !data.preview && <span className="rg-badge">{data.usage.limit - data.usage.used} guides left today</span>}
             </div>
           </header>
 

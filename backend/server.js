@@ -10,6 +10,7 @@ const cookieParser = require("cookie-parser");
 const nodemailer = require("nodemailer");
 const jwt = require("jsonwebtoken");
 const { generateRepoGuide, RepoGuideError } = require("./repoGuide");
+const repoGuideStore = require("./repoGuide/store");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -26,7 +27,7 @@ const AUTH_TOKEN_TTL = "7d";
 if (process.env.MONGO_URI) {
   if (mongoose.connection.readyState === 0) {
     mongoose
-      .connect(process.env.MONGO_URI)
+      .connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 })
       .then(() => console.log("MongoDB Connected"))
       .catch((err) => console.error("Mongo Error:", err));
   }
@@ -901,31 +902,26 @@ app.get("/api/github/:username/insights", async (req, res) => {
 // (This quota is also the future Free vs Pro boundary.)
 // ---------------------------------------------------------------------------
 const REPO_GUIDE_DAILY_LIMIT = parseBoundedNumber(process.env.REPO_GUIDE_DAILY_LIMIT, 5, 1, 1000);
-const repoGuideUsage = new Map(); // key: userId:YYYY-MM-DD -> count
 
-const todayKey = (userId) => `${userId}:${new Date().toISOString().slice(0, 10)}`;
-const getRepoGuideUsage = (userId) => repoGuideUsage.get(todayKey(userId)) || 0;
-const addRepoGuideUsage = (userId) => {
-  const key = todayKey(userId);
-  repoGuideUsage.set(key, (repoGuideUsage.get(key) || 0) + 1);
-  if (repoGuideUsage.size > 10000) repoGuideUsage.clear();
-};
-
+// Fast preview: same repo facts without the AI. Takes ~2s and uses no quota,
+// so the page can show real steps while the AI explanation is being written.
 app.get("/api/repo-guide", requireAuthUser, async (req, res) => {
   const userId = req.authUser.id;
-  const used = getRepoGuideUsage(userId);
-
-  if (used >= REPO_GUIDE_DAILY_LIMIT) {
-    return res.status(429).json({
-      message: `You have used all ${REPO_GUIDE_DAILY_LIMIT} free Repo Guides for today. Come back tomorrow!`,
-      usage: { used, limit: REPO_GUIDE_DAILY_LIMIT },
-    });
-  }
+  const factsOnly = req.query.mode === "facts";
 
   try {
-    const { result, cached } = await generateRepoGuide(req.query.repo, { githubClient });
-    if (!cached) addRepoGuideUsage(userId);
-    return res.json({ ...result, cached, usage: { used: getRepoGuideUsage(userId), limit: REPO_GUIDE_DAILY_LIMIT } });
+    const used = await repoGuideStore.getUsage(userId);
+    if (!factsOnly && used >= REPO_GUIDE_DAILY_LIMIT) {
+      return res.status(429).json({
+        message: `You have used all ${REPO_GUIDE_DAILY_LIMIT} AI Repo Guides for today. Come back tomorrow!`,
+        usage: { used, limit: REPO_GUIDE_DAILY_LIMIT },
+      });
+    }
+
+    const { result, cached } = await generateRepoGuide(req.query.repo, { githubClient, factsOnly });
+    // Only a fresh AI explanation costs quota. Cached results and facts previews are free.
+    const nowUsed = !factsOnly && !cached && result.generatedBy === "ai" ? await repoGuideStore.addUsage(userId) : used;
+    return res.json({ ...result, cached, preview: factsOnly && !cached, usage: { used: nowUsed, limit: REPO_GUIDE_DAILY_LIMIT } });
   } catch (error) {
     if (error instanceof RepoGuideError) return res.status(error.status).json({ message: error.message });
     console.error("Repo guide error:", error);

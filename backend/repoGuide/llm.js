@@ -127,7 +127,12 @@ function validateGuide(candidate, facts, readme) {
   const summary = asString(candidate.summary, 600);
   if (!summary) return null;
   // Model explained the project but gave no usable steps: use the verified steps from the facts.
-  const finalSteps = setupSteps.length > 0 ? setupSteps : buildFallbackGuide(facts).setupSteps;
+  const fallbackSteps = buildFallbackGuide(facts).setupSteps;
+  const finalSteps = setupSteps.length > 0 ? setupSteps : fallbackSteps;
+  // Every guide starts with cloning; models sometimes skip it.
+  if (!finalSteps.some((step) => step.commands.some((c) => /^git clone\b/.test(c.command)))) {
+    finalSteps.unshift(fallbackSteps[0]);
+  }
 
   return {
     summary,
@@ -209,7 +214,11 @@ function buildFallbackGuide(facts) {
  * Asks the model for a guide. Returns { guide, source: "ai" | "facts-only", model?, warning? }.
  * Never throws: any model problem falls back to the facts-only guide.
  */
-async function explainRepo(facts, readme, { apiKey = process.env.OPENROUTER_API_KEY, model = process.env.OPENROUTER_MODEL || "openrouter/free", http = axios } = {}) {
+async function explainRepo(
+  facts,
+  readme,
+  { apiKey = process.env.OPENROUTER_API_KEY, model = process.env.OPENROUTER_MODEL || "openrouter/free", http = axios, deadline = Date.now() + 50000 } = {}
+) {
   if (!apiKey) {
     return { guide: buildFallbackGuide(facts), source: "facts-only", warning: "AI explanation is off (OPENROUTER_API_KEY not set)." };
   }
@@ -219,7 +228,20 @@ async function explainRepo(facts, readme, { apiKey = process.env.OPENROUTER_API_
     { role: "user", content: buildUserPrompt(facts, readme) },
   ];
 
+  const slowFallback = {
+    guide: buildFallbackGuide(facts),
+    source: "facts-only",
+    warning: "The AI took too long to answer, so only verified facts from the repo files are shown. Try again in a minute.",
+  };
+
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    // Free models can be slow. Never start an attempt that can't finish before
+    // the serverless time limit, otherwise the user gets no answer at all.
+    const remaining = deadline - Date.now();
+    if (remaining < 12000) {
+      console.warn(`[repo-guide] skipping AI attempt ${attempt}: only ${remaining}ms left`);
+      return slowFallback;
+    }
     try {
       const { data } = await http.post(
         OPENROUTER_URL,
@@ -230,7 +252,7 @@ async function explainRepo(facts, readme, { apiKey = process.env.OPENROUTER_API_
             "Content-Type": "application/json",
             "X-Title": "RepoInsight",
           },
-          timeout: 45000,
+          timeout: Math.min(45000, remaining - 2000),
         }
       );
       const choice = data?.choices?.[0];
@@ -246,6 +268,7 @@ async function explainRepo(facts, readme, { apiKey = process.env.OPENROUTER_API_
       );
     } catch (error) {
       console.warn(`[repo-guide] AI request failed (attempt ${attempt}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
+      if (error.code === "ECONNABORTED") return slowFallback;
       if (attempt === 2) {
         const status = error.response?.status;
         return {

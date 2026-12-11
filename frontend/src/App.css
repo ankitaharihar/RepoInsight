@@ -1513,3 +1513,6 @@
   .rg-table tr { display: block; padding: 0.5rem 0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); }
 }
 .rg-cmd-label { margin: 0.7rem 0 0.1rem; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em; color: #a5b4fc; text-transform: uppercase; }
+.rg-pulse { animation: rg-pulse 1.6s ease-in-out infinite; }
+@keyframes rg-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .rg-pulse { animation: none; } }

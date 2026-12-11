@@ -198,24 +198,25 @@ describe("explainRepo", () => {
   });
 });
 
-describe("fetchRepoSnapshot + generateRepoGuide", () => {
-  const makeGithub = (calls) => ({
-    get: async (url) => {
-      calls.push(url);
-      if (url === "/repos/octo/shop") return { data: { full_name: "octo/shop", default_branch: "main", description: "A demo shop", html_url: "https://github.com/octo/shop", license: { spdx_id: "MIT" } } };
-      if (url === "/repos/octo/shop/commits/main") return { data: { sha: "abc123" } };
-      if (url.startsWith("/repos/octo/shop/git/trees/abc123")) return { data: { tree: SNAPSHOT.paths.map((path) => ({ path, type: "blob" })).concat(SNAPSHOT.dirs.map((path) => ({ path, type: "tree" }))) } };
-      if (url === "/repos/octo/shop/readme") return { data: SNAPSHOT.readme };
-      throw Object.assign(new Error("unexpected " + url), { response: { status: 404 } });
-    },
-  });
-  const rawClient = {
-    get: async (url) => {
-      const path = decodeURIComponent(url.split("/abc123/")[1]);
-      return { data: SNAPSHOT.files[path] ?? "" };
-    },
-  };
+const makeGithub = (calls) => ({
+  get: async (url) => {
+    calls.push(url);
+    if (url === "/repos/octo/shop") return { data: { full_name: "octo/shop", default_branch: "main", description: "A demo shop", html_url: "https://github.com/octo/shop", license: { spdx_id: "MIT" } } };
+    if (url === "/repos/octo/shop/commits/main") return { data: { sha: "abc123" } };
+    if (url.startsWith("/repos/octo/shop/git/trees/abc123")) return { data: { tree: SNAPSHOT.paths.map((path) => ({ path, type: "blob" })).concat(SNAPSHOT.dirs.map((path) => ({ path, type: "tree" }))) } };
+    if (url === "/repos/octo/shop/readme") return { data: SNAPSHOT.readme };
+    throw Object.assign(new Error("unexpected " + url), { response: { status: 404 } });
+  },
+});
+const rawClient = {
+  get: async (url) => {
+    const path = decodeURIComponent(url.split("/abc123/")[1]);
+    return { data: SNAPSHOT.files[path] ?? "" };
+  },
+};
 
+
+describe("fetchRepoSnapshot + generateRepoGuide", () => {
   test("uses only 4 REST API calls; file contents come from raw.githubusercontent.com", async () => {
     const calls = [];
     const snapshot = await fetchRepoSnapshot({ owner: "octo", repo: "shop" }, makeGithub(calls), { rawClient });
@@ -266,7 +267,7 @@ describe("model output clean-up", () => {
   const facts = extractFacts(SNAPSHOT);
   test("'# comment' lines become labels, never unverified commands", () => {
     const guide = validateGuide({ summary: "Shop.", setup_steps: [{ title: "Env", commands: ["# Windows", "copy .env.example .env", "# Then edit .env"] }] }, facts, "");
-    const cmds = guide.setupSteps[0].commands;
+    const cmds = guide.setupSteps.find((s) => s.title === "Env").commands;
     assert.deepEqual(cmds.filter((c) => c.comment).map((c) => c.command), ["Windows", "Then edit .env"]);
     assert.ok(cmds.every((c) => c.verified));
   });
@@ -280,5 +281,70 @@ describe("model output clean-up", () => {
     const text = JSON.stringify(guide);
     assert.ok(!/FACTS/.test(text), text);
     assert.equal(guide.firstContribution[0], "Add CI to run tests.");
+  });
+});
+
+describe("speed and limits", () => {
+  const facts = extractFacts(SNAPSHOT);
+
+  test("adds the clone step when the model forgets it", () => {
+    const guide = validateGuide({ summary: "Shop.", setup_steps: [{ title: "Install", commands: ["npm install"] }] }, facts, "");
+    assert.equal(guide.setupSteps[0].title, "Clone the repository");
+    assert.match(guide.setupSteps[0].commands[0].command, /^git clone https:\/\/github.com\/octo\/shop\.git$/);
+    assert.equal(guide.setupSteps[1].title, "Install");
+  });
+
+  test("does not add a second clone step", () => {
+    const guide = validateGuide({ summary: "Shop.", setup_steps: [{ title: "Get code", commands: ["git clone https://github.com/octo/shop.git"] }] }, facts, "");
+    assert.equal(guide.setupSteps.filter((s) => s.commands.some((c) => c.command.startsWith("git clone"))).length, 1);
+  });
+
+  test("skips the AI when there is no time left, instead of timing out", async () => {
+    let called = false;
+    const http = { post: async () => { called = true; return {}; } };
+    const out = await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 5000 });
+    assert.equal(called, false);
+    assert.equal(out.source, "facts-only");
+    assert.match(out.warning, /too long/);
+  });
+
+  test("gives each AI attempt only the time that is left", async () => {
+    const timeouts = [];
+    const http = { post: async (_u, _b, opts) => { timeouts.push(opts.timeout); throw Object.assign(new Error("slow"), { code: "ECONNABORTED" }); } };
+    const out = await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 30000 });
+    assert.equal(timeouts.length, 1, "no second attempt after a timeout");
+    assert.ok(timeouts[0] <= 28000, `timeout ${timeouts[0]}`);
+    assert.equal(out.source, "facts-only");
+  });
+
+  test("facts mode returns quickly without calling the AI", async () => {
+    let explains = 0;
+    const explain = async () => { explains += 1; return {}; };
+    const memory = new Map();
+    const cache = { cacheGet: async (k) => memory.get(k) || null, cacheSet: async (k, v) => memory.set(k, v) };
+    const { result, cached } = await generateRepoGuide("octo/shop", { githubClient: makeGithub([]), rawClient, explain, cache, factsOnly: true });
+    assert.equal(explains, 0);
+    assert.equal(cached, false);
+    assert.equal(result.generatedBy, "facts-only");
+    assert.equal(memory.size, 0, "facts previews are not cached");
+  });
+});
+
+describe("store (memory fallback, no MongoDB)", () => {
+  const store = require("../repoGuide/store");
+
+  test("counts usage per user per day", async () => {
+    store._resetMemory();
+    assert.equal(await store.getUsage("u1"), 0);
+    assert.equal(await store.addUsage("u1"), 1);
+    assert.equal(await store.addUsage("u1"), 2);
+    assert.equal(await store.getUsage("u2"), 0);
+  });
+
+  test("caches values", async () => {
+    store._resetMemory();
+    assert.equal(await store.cacheGet("a@1"), null);
+    await store.cacheSet("a@1", { ok: true });
+    assert.deepEqual(await store.cacheGet("a@1"), { ok: true });
   });
 });
