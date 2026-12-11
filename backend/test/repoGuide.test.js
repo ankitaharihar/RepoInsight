@@ -141,13 +141,21 @@ describe("LLM output validation (anti-hallucination)", () => {
     assert.deepEqual(guide.missing, facts.missing);
   });
 
-  test("rejects replies without a summary or steps", () => {
-    assert.equal(validateGuide({ summary: "x", setup_steps: [] }, facts, ""), null);
+  test("rejects replies without a summary", () => {
+    assert.equal(validateGuide({ setup_steps: [{ title: "x", commands: [] }] }, facts, ""), null);
     assert.equal(validateGuide(null, facts, ""), null);
   });
 
-  test("parses JSON wrapped in code fences and chatter", () => {
+  test("keeps the AI explanation but uses verified steps when the model gives none", () => {
+    const guide = validateGuide({ summary: "A shop.", setup_steps: [] }, facts, "");
+    assert.equal(guide.summary, "A shop.");
+    assert.ok(guide.setupSteps.length > 0);
+    assert.ok(guide.setupSteps.flatMap((s) => s.commands).every((c) => c.verified));
+  });
+
+  test("parses JSON wrapped in code fences, chatter and <think> blocks", () => {
     assert.deepEqual(parseJsonObject('Sure!\n```json\n{"a": 1}\n```'), { a: 1 });
+    assert.deepEqual(parseJsonObject('<think>maybe {"b": 2}?</think>\n{"a": 1}'), { a: 1 });
     assert.equal(parseJsonObject("no json here"), null);
   });
 });

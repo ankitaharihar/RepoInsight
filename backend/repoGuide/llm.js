@@ -50,7 +50,10 @@ function buildUserPrompt(facts, readme) {
 
 /** Pulls the first JSON object out of a model reply (handles ```json fences and chatter). */
 function parseJsonObject(text) {
-  const raw = String(text || "").replace(/```(?:json)?/gi, "").trim();
+  const raw = String(text || "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "") // reasoning models sometimes "think out loud" first
+    .replace(/```(?:json)?/gi, "")
+    .trim();
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
@@ -112,13 +115,15 @@ function validateGuide(candidate, facts, readme) {
     .slice(0, 15);
 
   const summary = asString(candidate.summary, 600);
-  if (!summary || setupSteps.length === 0) return null;
+  if (!summary) return null;
+  // Model explained the project but gave no usable steps: use the verified steps from the facts.
+  const finalSteps = setupSteps.length > 0 ? setupSteps : buildFallbackGuide(facts).setupSteps;
 
   return {
     summary,
     audience: asString(candidate.audience, 300),
     techStack: asStringList(candidate.tech_stack, 15, 60),
-    setupSteps,
+    setupSteps: finalSteps,
     envVars,
     structure,
     howToUse: asStringList(candidate.how_to_use, 6),
@@ -208,7 +213,7 @@ async function explainRepo(facts, readme, { apiKey = process.env.OPENROUTER_API_
     try {
       const { data } = await http.post(
         OPENROUTER_URL,
-        { model, messages, temperature: 0.2, max_tokens: 1800 },
+        { model, messages, temperature: 0.2, max_tokens: 3500, response_format: { type: "json_object" } },
         {
           headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -218,10 +223,19 @@ async function explainRepo(facts, readme, { apiKey = process.env.OPENROUTER_API_
           timeout: 45000,
         }
       );
-      const reply = data?.choices?.[0]?.message?.content;
-      const guide = validateGuide(parseJsonObject(reply), facts, readme);
+      const choice = data?.choices?.[0];
+      const reply = choice?.message?.content;
+      const parsed = parseJsonObject(reply);
+      const guide = validateGuide(parsed, facts, readme);
       if (guide) return { guide, source: "ai", model: data?.model || model };
+      // Visible in the server log so a bad reply can be diagnosed instead of guessed.
+      console.warn(
+        `[repo-guide] AI reply rejected (attempt ${attempt}): model=${data?.model || model} finish=${choice?.finish_reason} ` +
+          `chars=${String(reply || "").length} reason=${!reply ? "empty reply" : !parsed ? "not valid JSON" : "missing summary"} ` +
+          `start=${JSON.stringify(String(reply || "").slice(0, 160))}`
+      );
     } catch (error) {
+      console.warn(`[repo-guide] AI request failed (attempt ${attempt}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
       if (attempt === 2) {
         const status = error.response?.status;
         return {

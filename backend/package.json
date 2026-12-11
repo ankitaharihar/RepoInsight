@@ -18,6 +18,7 @@
   "scripts": {
     "dev": "nodemon server.js",
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "probe:llm": "node scripts/probe-llm.js"
   }
 }
