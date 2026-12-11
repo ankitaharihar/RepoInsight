@@ -66,18 +66,29 @@ export function LanguageChart({ languageData = [], repos = [], theme = "dark" })
   );
 }
 
+// Every radar axis is computed from the user's real repositories (no placeholder values).
+function buildRadarData(repos, totalStars) {
+  const totalForks = repos.reduce((acc, r) => acc + (r.forks_count || 0), 0);
+  const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  const recentlyActive = repos.filter((r) => new Date(r.pushed_at || r.updated_at).getTime() > ninetyDaysAgo).length;
+  const described = repos.filter((r) => (r.description || "").trim().length > 0).length;
+  const percentOf = (part) => (repos.length ? Math.round((part / repos.length) * 100) : 0);
+
+  return [
+    { subject: "Code", A: Math.min(100, repos.length * 5) },
+    { subject: "Collab", A: Math.min(100, totalForks * 5) },
+    { subject: "Activity", A: percentOf(recentlyActive) },
+    { subject: "Stars", A: Math.min(100, totalStars * 2) },
+    { subject: "Docs", A: percentOf(described) }
+  ];
+}
+
 // 🔥 RADAR CHART (Skills)
 export function RadarChartBox({ repos, theme = "dark" }) {
-  const totalStars = repos.reduce((acc, r) => acc + r.stargazers_count, 0);
+  const totalStars = repos.reduce((acc, r) => acc + (r.stargazers_count || 0), 0);
   const isLight = theme === "light";
 
-  const data = [
-    { subject: "Code", A: Math.min(100, repos.length * 5) },
-    { subject: "Collab", A: Math.min(100, totalStars * 2) },
-    { subject: "Activity", A: 80 },
-    { subject: "Stars", A: Math.min(100, totalStars * 2) },
-    { subject: "Consistency", A: 60 }
-  ];
+  const data = buildRadarData(repos, totalStars);
 
   return (
     <ResponsiveContainer width="100%" height={260}>
@@ -198,7 +209,7 @@ function calculateDeveloperScore(userData, repos = []) {
 // 🎯 DEVELOPER SCORE CARD COMPONENT (COMPACT)
 export function DeveloperScoreCard({ userData, repos = [], theme = "dark" }) {
   const isLight = theme === "light";
-  const { score, breakdown, maxScore } = calculateDeveloperScore(userData, repos);
+  const { score, maxScore } = calculateDeveloperScore(userData, repos);
   const percentage = (score / maxScore) * 100;
 
   const getScoreLabel = (pct) => {
@@ -208,14 +219,6 @@ export function DeveloperScoreCard({ userData, repos = [], theme = "dark" }) {
     return "Emerging Developer";
   };
 
-  const getScoreColor = (pct) => {
-    if (pct >= 80) return "#a855f7"; // purple
-    if (pct >= 60) return "#a855f7"; // purple
-    if (pct >= 40) return "#ec4899"; // pink
-    return "#ec4899"; // pink
-  };
-
-  const scoreColor = getScoreColor(percentage);
   const scoreLabel = getScoreLabel(percentage);
 
   return (
@@ -324,8 +327,8 @@ export function ProfileCard({ userData = {}, theme = "dark" }) {
   );
 }
 
-// 🧠 AI INSIGHTS COMPONENT
-export function AIInsights({ userData = {}, repos = [], theme = "dark" }) {
+// 📋 PROFILE INSIGHTS COMPONENT (rule-based, computed from repository data)
+export function ProfileInsights({ userData = {}, repos = [], theme = "dark" }) {
   const isLight = theme === "light";
 
   const generateInsights = () => {
@@ -335,7 +338,7 @@ export function AIInsights({ userData = {}, repos = [], theme = "dark" }) {
     const languages = new Set(repos.map((r) => r.language).filter(Boolean));
     if (languages.size > 0) {
       const topLangs = Array.from(languages).slice(0, 3).join(", ");
-      insights.push(`Proficient in ${topLangs} and ${languages.size > 3 ? `${languages.size - 3} more languages` : 'more'}.`);
+      insights.push(`Works with ${topLangs} and ${languages.size > 3 ? `${languages.size - 3} more languages` : 'more'}.`);
     }
 
     // Activity insights
@@ -377,7 +380,7 @@ export function AIInsights({ userData = {}, repos = [], theme = "dark" }) {
 
   return (
     <div className={`ai-insights ${isLight ? 'light' : 'dark'}`}>
-      <h3>🧠 AI Analysis</h3>
+      <h3>📋 Profile Insights</h3>
       <div className="insights-list">
         {insights.length > 0 ? (
           insights.map((insight, idx) => (
@@ -405,7 +408,7 @@ export default function Charts({ userData, repos = [], theme = "dark" }) {
   return (
     <section className="charts-section">
       <ProfileCard userData={userData} theme={theme} />
-      <AIInsights userData={userData} repos={repos} theme={theme} />
+      <ProfileInsights userData={userData} repos={repos} theme={theme} />
 
       <div className="score-container">
         <DeveloperScoreCard userData={userData} repos={repos} theme={theme} />

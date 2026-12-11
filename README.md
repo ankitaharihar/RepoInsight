@@ -1,6 +1,6 @@
 # RepoInsight - Github Profile Analysis
 
-RepoInsight is a full-stack GitHub analytics dashboard composed of a React + Vite frontend and an Express backend. It provides OAuth login, repository/profile analytics, charts, and optional billing via Stripe.
+RepoInsight is a full-stack GitHub analytics dashboard composed of a React + Vite frontend and an Express backend. It provides OAuth login (GitHub and Google), repository and profile analytics, and charts.
 
 ## Quick Start
 
@@ -39,7 +39,7 @@ Check `backend/package.json` and `frontend/package.json` for additional scripts.
 
 Create `.env` files for each service when required.
 
-- Backend (`backend/.env`): set `FRONTEND_URL`, `BACKEND_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `JWT_SECRET`, and optional `MONGO_URI`, `GITHUB_TOKEN`, and Stripe keys.
+- Backend (`backend/.env`): set `FRONTEND_URL`, `BACKEND_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `JWT_SECRET`, and optional `MONGO_URI` and `GITHUB_TOKEN`. See `backend/.env.example`.
 - Frontend (`frontend/.env`): set `VITE_API_BASE_URL` to your backend origin (default `http://localhost:5000`).
 
 ## Deployment

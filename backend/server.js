@@ -8,12 +8,18 @@ const axios = require("axios");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const nodemailer = require("nodemailer");
-const Stripe = require("stripe");
 const jwt = require("jsonwebtoken");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const AUTH_TOKEN_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN_SECRET || "repoinsight-dev-secret";
+let AUTH_TOKEN_SECRET = process.env.JWT_SECRET || process.env.AUTH_TOKEN_SECRET;
+if (!AUTH_TOKEN_SECRET) {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("JWT_SECRET must be set in production.");
+  }
+  AUTH_TOKEN_SECRET = crypto.randomBytes(32).toString("hex");
+  console.warn("JWT_SECRET is not set. Using a random development secret; sessions reset when the server restarts.");
+}
 const AUTH_TOKEN_TTL = "7d";
 
 if (process.env.MONGO_URI) {
@@ -29,9 +35,6 @@ if (process.env.MONGO_URI) {
 
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 const BASE_URL = "https://api.github.com";
-const stripe = process.env.STRIPE_SECRET_KEY
-  ? new Stripe(process.env.STRIPE_SECRET_KEY)
-  : null;
 const GITHUB_CLIENT_HEADERS = {
   Accept: "application/vnd.github+json",
   "X-GitHub-Api-Version": "2022-11-28",
@@ -49,157 +52,34 @@ const githubClient = axios.create({
 });
 
 const githubCache = new Map();
-const inMemorySubscriptions = new Map();
+const knownUsersInMemory = new Set();
 
-const subscriptionSchema = new mongoose.Schema(
+const knownUserSchema = new mongoose.Schema(
   {
     userId: { type: String, required: true, unique: true, index: true },
-    plan: { type: String, default: "free" },
-    status: { type: String, default: "active" },
-    startedAt: { type: String },
-    updatedAt: { type: String },
-    stripeCustomerId: { type: String, default: null, index: true },
-    stripeSubscriptionId: { type: String, default: null },
-    currentPeriodEnd: { type: String, default: null },
-    cancelAtPeriodEnd: { type: Boolean, default: false },
+    provider: { type: String },
+    firstSeenAt: { type: Date, default: Date.now },
   },
   { versionKey: false }
 );
 
-const Subscription = mongoose.models.Subscription || mongoose.model("Subscription", subscriptionSchema);
-const AVAILABLE_PLANS = [
-  {
-    id: "free",
-    name: "Free",
-    priceMonthly: 0,
-    features: [
-      "Profile score and repository insights",
-      "Recent search history",
-      "Basic charts and language breakdown",
-    ],
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    priceMonthly: 12,
-    features: [
-      "Advanced filters and smart sorting",
-      "CSV export and richer analytics views",
-      "Priority API performance",
-    ],
-  },
-  {
-    id: "team",
-    name: "Team",
-    priceMonthly: 39,
-    features: [
-      "Shared dashboards and saved views",
-      "Role-based access controls",
-      "Team activity summaries",
-    ],
-  },
-];
-const STRIPE_PRICE_BY_PLAN = {
-  pro: process.env.STRIPE_PRICE_PRO_MONTHLY,
-  team: process.env.STRIPE_PRICE_TEAM_MONTHLY,
-};
-const PLAN_BY_STRIPE_PRICE = Object.entries(STRIPE_PRICE_BY_PLAN).reduce((acc, [planId, priceId]) => {
-  if (priceId) acc[priceId] = planId;
-  return acc;
-}, {});
+const KnownUser = mongoose.models.KnownUser || mongoose.model("KnownUser", knownUserSchema);
+const canUseMongo = () => Boolean(process.env.MONGO_URI) && mongoose.connection.readyState === 1;
 
-const canUseMongoSubscriptions = () => Boolean(process.env.MONGO_URI) && mongoose.connection.readyState === 1;
-
-const toSubscriptionPayload = (previous, partialSubscription) => ({
-  plan: previous?.plan || "free",
-  status: previous?.status || "active",
-  startedAt: previous?.startedAt || new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
-  ...previous,
-  ...partialSubscription,
-});
-
-const stripUserId = (record) => {
-  if (!record) return null;
-  const { userId, ...rest } = record;
-  return rest;
-};
-
-const upsertSubscription = async (userId, partialSubscription) => {
-  if (canUseMongoSubscriptions()) {
-    const previous = await Subscription.findOne({ userId }).lean();
-    const payload = toSubscriptionPayload(previous, partialSubscription);
-    const updated = await Subscription.findOneAndUpdate(
-      { userId },
-      { userId, ...payload },
-      {
-        new: true,
-        upsert: true,
-        setDefaultsOnInsert: true,
-      }
-    ).lean();
-
-    return stripUserId(updated);
+// Returns true the first time a user signs in (used to send the welcome email once).
+const registerUser = async (user) => {
+  if (canUseMongo()) {
+    const result = await KnownUser.updateOne(
+      { userId: user.id },
+      { $setOnInsert: { userId: user.id, provider: user.provider } },
+      { upsert: true }
+    );
+    return result.upsertedCount === 1;
   }
 
-  const previous = inMemorySubscriptions.get(userId) || null;
-  const payload = toSubscriptionPayload(previous, partialSubscription);
-  inMemorySubscriptions.set(userId, payload);
-  return payload;
-};
-
-const getSubscriptionByUserId = async (userId) => {
-  if (canUseMongoSubscriptions()) {
-    const subscription = await Subscription.findOne({ userId }).lean();
-    return stripUserId(subscription);
-  }
-
-  return inMemorySubscriptions.get(userId) || null;
-};
-
-const getUserIdByStripeCustomerId = async (stripeCustomerId) => {
-  if (!stripeCustomerId) return null;
-
-  if (canUseMongoSubscriptions()) {
-    const subscription = await Subscription.findOne({ stripeCustomerId }).select({ userId: 1, _id: 0 }).lean();
-    return subscription?.userId || null;
-  }
-
-  return (
-    [...inMemorySubscriptions.entries()].find(([, value]) => value?.stripeCustomerId === stripeCustomerId)?.[0] ||
-    null
-  );
-};
-
-const buildStripeSubscriptionSnapshot = (stripeSubscription, fallbackPlan = "free") => {
-  const activePriceId = stripeSubscription?.items?.data?.[0]?.price?.id;
-  const mappedPlan = PLAN_BY_STRIPE_PRICE[activePriceId] || fallbackPlan;
-
-  return {
-    plan: mappedPlan,
-    status: stripeSubscription?.status || "active",
-    stripeCustomerId: stripeSubscription?.customer ? String(stripeSubscription.customer) : undefined,
-    stripeSubscriptionId: stripeSubscription?.id ? String(stripeSubscription.id) : undefined,
-    currentPeriodEnd: stripeSubscription?.current_period_end
-      ? new Date(stripeSubscription.current_period_end * 1000).toISOString()
-      : null,
-    cancelAtPeriodEnd: Boolean(stripeSubscription?.cancel_at_period_end),
-  };
-};
-
-const readAuthUserFromCookie = (req) => {
-  const rawCookie = req.cookies?.oauth_user;
-  if (!rawCookie) return null;
-
-  try {
-    return JSON.parse(rawCookie);
-  } catch {
-    try {
-      return JSON.parse(decodeURIComponent(rawCookie));
-    } catch {
-      return null;
-    }
-  }
+  if (knownUsersInMemory.has(user.id)) return false;
+  knownUsersInMemory.add(user.id);
+  return true;
 };
 
 const signAuthToken = (user) => {
@@ -224,7 +104,8 @@ const readAuthUserFromToken = (req) => {
   }
 };
 
-const resolveAuthUser = (req) => readAuthUserFromToken(req) || readAuthUserFromCookie(req);
+// Only signed JWTs are trusted. Never trust user data stored in a plain cookie.
+const resolveAuthUser = (req) => readAuthUserFromToken(req);
 
 const requireAuthUser = (req, res, next) => {
   const user = resolveAuthUser(req);
@@ -288,13 +169,7 @@ app.use(
     credentials: true,
   })
 );
-app.use((req, res, next) => {
-  if (req.originalUrl === "/api/billing/stripe/webhook") {
-    return next();
-  }
-
-  return express.json()(req, res, next);
-});
+app.use(express.json());
 app.use(cookieParser());
 
 const getMailer = () => {
@@ -337,7 +212,7 @@ const sendNewUserWelcomeEmail = async (user) => {
     from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
     to: user.email,
     subject: "Welcome to RepoInsight",
-    text: `Hi ${displayName},\n\nWelcome to RepoInsight. Your ${user.provider} account was successfully connected and your workspace is now ready.\n\nYou can now analyze GitHub profiles, get AI insights, and explore repository analytics.\n\nIf this was not you, please secure your account immediately.\n\n- RepoInsight Team`,
+    text: `Hi ${displayName},\n\nWelcome to RepoInsight. Your ${user.provider} account was successfully connected and your workspace is now ready.\n\nYou can now analyze GitHub profiles, get profile insights, and explore repository analytics.\n\nIf this was not you, please secure your account immediately.\n\n- RepoInsight Team`,
     html: `
       <div style="font-family:Inter,Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:560px;margin:0 auto">
         <h2 style="margin:0 0 12px;color:#111827">Welcome to RepoInsight</h2>
@@ -346,7 +221,7 @@ const sendNewUserWelcomeEmail = async (user) => {
         <p style="margin:16px 0">You can now:</p>
         <ul style="padding-left:20px;margin:0 0 16px">
           <li>Analyze GitHub profiles</li>
-          <li>Get AI-powered insights</li>
+          <li>Get profile insights</li>
           <li>Explore repository-level analytics</li>
         </ul>
         <p>If this was not you, please secure your account immediately.</p>
@@ -356,13 +231,6 @@ const sendNewUserWelcomeEmail = async (user) => {
   });
 
   return true;
-};
-
-const storeAuthUser = (res, user) => {
-  res.cookie("oauth_user", JSON.stringify(user), {
-    ...COOKIE_OPTIONS,
-    maxAge: 1000 * 60 * 60 * 24 * 7,
-  });
 };
 
 const makeStateCookie = (provider) => `${provider}_oauth_state`;
@@ -559,19 +427,11 @@ app.get("/auth/github/callback", async (req, res) => {
       avatarUrl: profile.avatar_url,
     };
 
-    const existingSubscription = await getSubscriptionByUserId(user.id);
-    const isNewUser = !existingSubscription;
-
-    await upsertSubscription(user.id, {
-      plan: existingSubscription?.plan || "free",
-      status: "active",
-    });
-
+    const isNewUser = await registerUser(user);
     if (isNewUser) {
       await sendNewUserWelcomeEmail(user);
     }
 
-    storeAuthUser(res, user);
     const authToken = signAuthToken(user);
 
     return redirectToFrontend(res, { login_success: "github", token: authToken });
@@ -638,19 +498,11 @@ app.get("/auth/google/callback", async (req, res) => {
       avatarUrl: profile.picture,
     };
 
-    const existingSubscription = await getSubscriptionByUserId(user.id);
-    const isNewUser = !existingSubscription;
-
-    await upsertSubscription(user.id, {
-      plan: existingSubscription?.plan || "free",
-      status: "active",
-    });
-
+    const isNewUser = await registerUser(user);
     if (isNewUser) {
       await sendNewUserWelcomeEmail(user);
     }
 
-    storeAuthUser(res, user);
     const authToken = signAuthToken(user);
 
     return redirectToFrontend(res, { login_success: "google", token: authToken });
@@ -1034,207 +886,6 @@ app.get("/api/github/:username/insights", async (req, res) => {
     return res.json(payload);
   } catch (error) {
     return forwardGitHubError(res, error, "Failed to fetch user insights");
-  }
-});
-
-app.get("/api/billing/plans", (req, res) => {
-  return res.json({ plans: AVAILABLE_PLANS });
-});
-
-app.get("/api/billing/subscription", requireAuthUser, async (req, res) => {
-  const existing = await getSubscriptionByUserId(req.authUser.id);
-  const subscription = existing || (await upsertSubscription(req.authUser.id, { plan: "free", status: "active" }));
-
-  return res.json({
-    subscription,
-    plan: AVAILABLE_PLANS.find((item) => item.id === subscription.plan) || AVAILABLE_PLANS[0],
-  });
-});
-
-app.post("/api/billing/subscription", requireAuthUser, async (req, res) => {
-  const nextPlan = String(req.body?.plan || "").toLowerCase();
-  const isValidPlan = AVAILABLE_PLANS.some((plan) => plan.id === nextPlan);
-
-  if (!isValidPlan) {
-    return res.status(400).json({ message: "Invalid plan selected" });
-  }
-
-  if (nextPlan !== "free") {
-    return res.status(402).json({ message: "Paid plans require Stripe checkout" });
-  }
-
-  const subscription = await upsertSubscription(req.authUser.id, {
-    plan: nextPlan,
-    status: "active",
-    startedAt: new Date().toISOString(),
-    stripeSubscriptionId: null,
-    cancelAtPeriodEnd: false,
-    currentPeriodEnd: null,
-  });
-
-  return res.json({
-    message: `Plan updated to ${nextPlan}`,
-    subscription,
-    plan: AVAILABLE_PLANS.find((item) => item.id === nextPlan),
-  });
-});
-
-app.post("/api/billing/checkout-session", requireAuthUser, async (req, res) => {
-  if (!stripe) {
-    return res.status(503).json({ message: "Stripe is not configured on the backend" });
-  }
-
-  const selectedPlan = String(req.body?.plan || "").toLowerCase();
-
-  if (!["pro", "team"].includes(selectedPlan)) {
-    return res.status(400).json({ message: "Checkout is supported for pro/team plans only" });
-  }
-
-  const priceId = STRIPE_PRICE_BY_PLAN[selectedPlan];
-  if (!priceId) {
-    return res.status(500).json({ message: `Missing Stripe price ID for ${selectedPlan}` });
-  }
-
-  const existingSubscription = await getSubscriptionByUserId(req.authUser.id);
-
-  const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
-    line_items: [{ price: priceId, quantity: 1 }],
-    customer: existingSubscription?.stripeCustomerId || undefined,
-    customer_email: existingSubscription?.stripeCustomerId ? undefined : req.authUser.email || undefined,
-    success_url: `${FRONTEND_URL}/pricing?checkout=success`,
-    cancel_url: `${FRONTEND_URL}/pricing?checkout=cancel`,
-    metadata: {
-      userId: req.authUser.id,
-      plan: selectedPlan,
-    },
-    subscription_data: {
-      metadata: {
-        userId: req.authUser.id,
-        plan: selectedPlan,
-      },
-    },
-  });
-
-  await upsertSubscription(req.authUser.id, {
-    checkoutSessionId: session.id,
-    stripeCustomerId: typeof session.customer === "string" ? session.customer : existingSubscription?.stripeCustomerId,
-    updatedAt: new Date().toISOString(),
-  });
-
-  return res.json({ id: session.id, url: session.url });
-});
-
-app.post("/api/billing/subscription/cancel", requireAuthUser, async (req, res) => {
-  if (!stripe) {
-    return res.status(503).json({ message: "Stripe is not configured on the backend" });
-  }
-
-  const existing = await getSubscriptionByUserId(req.authUser.id);
-  if (!existing?.stripeSubscriptionId) {
-    return res.status(400).json({ message: "No active paid subscription found" });
-  }
-
-  const stripeSubscription = await stripe.subscriptions.update(existing.stripeSubscriptionId, {
-    cancel_at_period_end: true,
-  });
-
-  const subscription = await upsertSubscription(
-    req.authUser.id,
-    buildStripeSubscriptionSnapshot(stripeSubscription, existing.plan || "pro")
-  );
-
-  return res.json({ message: "Subscription will cancel at period end", subscription });
-});
-
-app.post("/api/billing/subscription/resume", requireAuthUser, async (req, res) => {
-  if (!stripe) {
-    return res.status(503).json({ message: "Stripe is not configured on the backend" });
-  }
-
-  const existing = await getSubscriptionByUserId(req.authUser.id);
-  if (!existing?.stripeSubscriptionId) {
-    return res.status(400).json({ message: "No active paid subscription found" });
-  }
-
-  const stripeSubscription = await stripe.subscriptions.update(existing.stripeSubscriptionId, {
-    cancel_at_period_end: false,
-  });
-
-  const subscription = await upsertSubscription(
-    req.authUser.id,
-    buildStripeSubscriptionSnapshot(stripeSubscription, existing.plan || "pro")
-  );
-
-  return res.json({ message: "Subscription renewal resumed", subscription });
-});
-
-app.post("/api/billing/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
-  if (!stripe || !process.env.STRIPE_WEBHOOK_SECRET) {
-    return res.status(503).json({ message: "Stripe webhook is not configured" });
-  }
-
-  const signature = req.headers["stripe-signature"];
-  if (!signature) {
-    return res.status(400).json({ message: "Missing stripe signature" });
-  }
-
-  let event;
-
-  try {
-    event = stripe.webhooks.constructEvent(req.body, signature, process.env.STRIPE_WEBHOOK_SECRET);
-  } catch (error) {
-    return res.status(400).json({ message: `Webhook signature verification failed: ${error.message}` });
-  }
-
-  try {
-    if (event.type === "checkout.session.completed") {
-      const session = event.data.object;
-      const userId = session.metadata?.userId;
-
-      if (userId) {
-        const partial = {
-          stripeCustomerId: session.customer ? String(session.customer) : undefined,
-          stripeSubscriptionId: session.subscription ? String(session.subscription) : undefined,
-          status: "active",
-        };
-
-        if (session.subscription) {
-          const stripeSubscription = await stripe.subscriptions.retrieve(String(session.subscription));
-          Object.assign(partial, buildStripeSubscriptionSnapshot(stripeSubscription, session.metadata?.plan || "pro"));
-        }
-
-        await upsertSubscription(userId, partial);
-      }
-    }
-
-    if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated") {
-      const stripeSubscription = event.data.object;
-      const userId = stripeSubscription.metadata?.userId || (await getUserIdByStripeCustomerId(String(stripeSubscription.customer)));
-
-      if (userId) {
-        await upsertSubscription(userId, buildStripeSubscriptionSnapshot(stripeSubscription, "pro"));
-      }
-    }
-
-    if (event.type === "customer.subscription.deleted") {
-      const stripeSubscription = event.data.object;
-      const userId = stripeSubscription.metadata?.userId || (await getUserIdByStripeCustomerId(String(stripeSubscription.customer)));
-
-      if (userId) {
-        await upsertSubscription(userId, {
-          ...buildStripeSubscriptionSnapshot(stripeSubscription, "free"),
-          plan: "free",
-          status: "canceled",
-          stripeSubscriptionId: null,
-          cancelAtPeriodEnd: false,
-        });
-      }
-    }
-
-    return res.json({ received: true });
-  } catch (error) {
-    return res.status(500).json({ message: "Failed to process webhook event" });
   }
 });
 
