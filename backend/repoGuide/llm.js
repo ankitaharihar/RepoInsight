@@ -263,7 +263,17 @@ async function explainRepo(
     try {
       const { data } = await http.post(
         OPENROUTER_URL,
-        { model, messages, temperature: 0.2, max_tokens: 3500, response_format: { type: "json_object" } },
+        {
+          model,
+          messages,
+          temperature: 0.2,
+          // Reasoning ("thinking") models share this budget with the answer. One free
+          // model spent all of it thinking and replied with nothing, so keep thinking
+          // short and leave room for the JSON.
+          max_tokens: 5000,
+          reasoning: { effort: "low", exclude: true },
+          response_format: { type: "json_object" },
+        },
         {
           headers: {
             Authorization: `Bearer ${apiKey}`,
@@ -281,7 +291,7 @@ async function explainRepo(
       // Visible in the server log so a bad reply can be diagnosed instead of guessed.
       console.warn(
         `[repo-guide] AI reply rejected (attempt ${attempt}): model=${data?.model || model} finish=${choice?.finish_reason} ` +
-          `chars=${String(reply || "").length} reason=${!reply ? "empty reply" : !parsed ? "not valid JSON" : "missing summary"} ` +
+          `chars=${String(reply || "").length} reason=${!reply ? (choice?.finish_reason === "length" ? "model used its whole token budget before answering" : "empty reply") : !parsed ? "not valid JSON" : "missing summary"} ` +
           `start=${JSON.stringify(String(reply || "").slice(0, 160))}`
       );
     } catch (error) {

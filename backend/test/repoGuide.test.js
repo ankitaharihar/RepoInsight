@@ -326,7 +326,38 @@ describe("speed and limits", () => {
     assert.equal(explains, 0);
     assert.equal(cached, false);
     assert.equal(result.generatedBy, "facts-only");
-    assert.equal(memory.size, 0, "facts previews are not cached");
+    assert.ok(![...memory.keys()].some((k) => k.includes("@")), "facts previews are not cached as finished guides");
+  });
+
+  test("the AI request reuses what the preview downloaded (GitHub is read once)", async () => {
+    const memory = new Map();
+    const cache = { cacheGet: async (k) => memory.get(k) || null, cacheSet: async (k, v) => memory.set(k, v) };
+    const calls = [];
+    const explain = async (facts) => ({ guide: buildFallbackGuide(facts), source: "ai", model: "m" });
+    await generateRepoGuide("octo/shop", { githubClient: makeGithub(calls), rawClient, explain, cache, factsOnly: true });
+    const before = calls.length;
+    const { result } = await generateRepoGuide("octo/shop", { githubClient: makeGithub(calls), rawClient, explain, cache });
+    assert.equal(calls.length, before, "no second GitHub download");
+    assert.equal(result.generatedBy, "ai");
+    assert.equal(result.sha, "abc123");
+  });
+
+  test("an old preview is not reused", async () => {
+    const memory = new Map([["prep:octo/shop", { at: Date.now() - 11 * 60 * 1000, info: {}, facts: {} }]]);
+    const cache = { cacheGet: async (k) => memory.get(k) || null, cacheSet: async (k, v) => memory.set(k, v) };
+    const calls = [];
+    const explain = async (facts) => ({ guide: buildFallbackGuide(facts), source: "ai", model: "m" });
+    const { result } = await generateRepoGuide("octo/shop", { githubClient: makeGithub(calls), rawClient, explain, cache });
+    assert.ok(calls.length > 0);
+    assert.equal(result.repo, "octo/shop");
+  });
+
+  test("asks reasoning models to think briefly and leave room for the answer", async () => {
+    let body;
+    const http = { post: async (_u, b) => { body = b; return { data: { choices: [{ message: { content: JSON.stringify({ summary: "S." }) } }] } }; } };
+    await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 50000 });
+    assert.equal(body.reasoning.effort, "low");
+    assert.ok(body.max_tokens >= 5000);
   });
 });
 

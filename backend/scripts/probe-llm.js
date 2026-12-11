@@ -40,7 +40,9 @@ const facts = {
           { role: "user", content: buildUserPrompt(facts, "Start the bot with `python bot/bot.py`.") },
         ],
         temperature: 0.2,
-        max_tokens: 3500,
+        // Same settings as repoGuide/llm.js
+        max_tokens: 5000,
+        reasoning: { effort: "low", exclude: true },
         response_format: { type: "json_object" },
       },
       { headers: { Authorization: `Bearer ${key}` }, timeout: 60000 }
