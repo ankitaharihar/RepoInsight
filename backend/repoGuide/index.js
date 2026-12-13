@@ -88,6 +88,7 @@ async function generateRepoGuide(input, { githubClient, rawClient, explain = exp
       fileCount: facts.fileCount,
       treeTruncated: facts.treeTruncated,
       readmePath: facts.readmePath,
+      repoType: facts.repoType,
     },
     generatedAt: new Date().toISOString(),
   };

@@ -54,6 +54,10 @@ flowchart LR
 5. **Validate:** a command the files don't support is marked **unverified**, invented env variables and folders are removed, and the "missing" list comes from the facts. If the AI reply is broken or late, you keep the facts-only guide instead of an error.
 6. **Cache:** finished guides are saved per commit for 24 hours, so the same repo opens instantly and costs nothing.
 
+### How accurate is it?
+
+Repo Guide is tested on **18 real repos** (Python, Node, Docker, docs-only, libraries, a 32,000-file monorepo) against answers checked by hand. The fact extraction gets the run command, install command and env variables right on **18/18** (up from 9/18 before the eval found 9 bugs). Full method, numbers and scaling limits: **[docs/evals.md](docs/evals.md)**.
+
 ---
 
 ## Tech stack
@@ -66,7 +70,7 @@ flowchart LR
 | Auth | GitHub OAuth, Google OAuth, JWT |
 | AI | OpenRouter (free models by default) |
 | Data | GitHub REST API |
-| Tests | Node's built-in test runner (`node --test`), 44 backend tests |
+| Tests | Node's built-in test runner (`node --test`), 62 backend tests, plus [evals](docs/evals.md) on 18 real repos |
 
 ---
 
@@ -133,6 +137,7 @@ Other scripts:
 | `npm run lint --prefix frontend` | Lint the frontend |
 | `npm run build --prefix frontend` | Production build of the frontend |
 | `npm run probe:llm --prefix backend` | Send one test request to your AI model and check the reply |
+| `npm run eval --prefix backend` | Run the Repo Guide evals (add `-- --facts-only` to skip the AI) |
 
 ---
 
@@ -178,6 +183,7 @@ On serverless hosts memory is not shared between requests, which is why the cach
 
 - [x] Repo Guide with validated AI explanations
 - [x] Daily quota and cache that work on serverless
+- [x] Evals on 18 real repos ([docs/evals.md](docs/evals.md))
 - [ ] **Profile Review:** a recruiter-style check of a profile (descriptions, READMEs, empty or unfinished repos)
 - [ ] Demo video and `v1.0.0` release
 

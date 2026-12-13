@@ -19,6 +19,7 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "test": "node --test",
+    "eval": "node evals/run.js",
     "probe:llm": "node scripts/probe-llm.js"
   }
 }

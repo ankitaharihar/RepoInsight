@@ -1,0 +1,299 @@
+{
+  "about": "Ground truth for Repo Guide evals. Each expectation was checked by reading the repo's files by hand (Dec 2026). 'tuning' cases were used while fixing the fact extractor; 'holdout' cases were added afterwards to check that the fixes generalise (first try on holdout: 3/4, the miss was a README 'streamlit run' command, since fixed). Repos change: if a case fails, first check whether the repo itself changed.",
+  "cases": [
+    {
+      "set": "tuning",
+      "repo": "ankitaharihar/Satark_visionbot",
+      "kind": "Python bot (requirements.txt, .env.template)",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "python bot/bot.py"
+        ],
+        "install": [
+          "pip install -r requirements.txt"
+        ],
+        "env": [
+          "TELEGRAM_TOKEN",
+          "VT_API_KEY"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "ankitaharihar/Developer-roadmap",
+      "kind": "Docs only (Markdown roadmaps)",
+      "expect": {
+        "repoType": "docs",
+        "flags": [
+          "license"
+        ],
+        "noFlags": [
+          "tests",
+          "CI",
+          "dependency"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "ankitaharihar/RAG-PDF-Chatbot",
+      "kind": "Streamlit app.py at root + React frontend, no run command in README",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "streamlit run app.py"
+        ],
+        "install": [
+          "pip install -r requirements.txt"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "ankitaharihar/RepoInsight",
+      "kind": "Node monorepo-style: root scripts, backend/.env.example",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "npm run dev"
+        ],
+        "install": [
+          "npm install"
+        ],
+        "env": [
+          "JWT_SECRET",
+          "OPENROUTER_API_KEY",
+          "MONGO_URI"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "sveltejs/template",
+      "kind": "Small JS app, no license file",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "npm run dev"
+        ],
+        "install": [
+          "npm install"
+        ],
+        "flags": [
+          "license"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "expressjs/express",
+      "kind": "Library (nothing to run, has tests)",
+      "expect": {
+        "repoType": "code",
+        "install": [
+          "npm install"
+        ],
+        "noFlags": [
+          "license",
+          "tests"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "fastapi/full-stack-fastapi-template",
+      "kind": "Docker Compose full stack, bun (not npm), committed .env",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "docker compose watch",
+          "docker compose up"
+        ],
+        "env": [
+          "SECRET_KEY",
+          "FIRST_SUPERUSER"
+        ],
+        "forbid": [
+          "npm install"
+        ],
+        "flags": [
+          "\\.env file is committed"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "miguelgrinberg/microblog",
+      "kind": "Flask app run through .flaskenv (FLASK_APP)",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "flask run"
+        ],
+        "install": [
+          "pip install -r requirements.txt"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "streamlit/demo-uber-nyc-pickups",
+      "kind": "Single-file Streamlit app",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "streamlit run streamlit_app.py"
+        ],
+        "install": [
+          "pip install -r requirements.txt"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "sindresorhus/awesome",
+      "kind": "Docs only (awesome list with a CI lint script)",
+      "expect": {
+        "repoType": "docs",
+        "noFlags": [
+          "tests",
+          "dependency"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "docker/welcome-to-docker",
+      "kind": "Docker image with README run instructions",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "docker run"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "gothinkster/node-express-realworld-example-app",
+      "kind": "Node + Nx, env vars documented only in the README",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "npm start"
+        ],
+        "install": [
+          "npm install"
+        ],
+        "env": [
+          "DATABASE_URL",
+          "JWT_SECRET"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "pallets/flask",
+      "kind": "Python library with example apps and a test .env",
+      "expect": {
+        "repoType": "code",
+        "install": [
+          "uv sync",
+          "pip install"
+        ],
+        "noFlags": [
+          "\\.env file is committed"
+        ],
+        "forbidTitles": [
+          "examples/"
+        ]
+      }
+    },
+    {
+      "set": "tuning",
+      "repo": "cheaper-inference/OmniRoute",
+      "kind": "Large monorepo (32,000+ files, workspaces)",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "npm run dev"
+        ],
+        "install": [
+          "npm install"
+        ],
+        "env": [
+          "JWT_SECRET"
+        ]
+      }
+    },
+    {
+      "set": "holdout",
+      "repo": "streamlit/llm-examples",
+      "kind": "Streamlit app with a run command only in the README",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "streamlit run Chatbot.py"
+        ],
+        "install": [
+          "pip install -r requirements.txt"
+        ],
+        "env": [
+          "OPENAI_API_KEY"
+        ]
+      }
+    },
+    {
+      "set": "holdout",
+      "repo": "vercel/commerce",
+      "kind": "Next.js with pnpm and .env.example",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "pnpm run dev"
+        ],
+        "install": [
+          "pnpm install"
+        ],
+        "env": [
+          "SHOPIFY_STORE_DOMAIN",
+          "SHOPIFY_STOREFRONT_ACCESS_TOKEN"
+        ]
+      }
+    },
+    {
+      "set": "holdout",
+      "repo": "hagopj13/node-express-boilerplate",
+      "kind": "Express API with yarn and .env.example",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "yarn dev"
+        ],
+        "install": [
+          "yarn install"
+        ],
+        "env": [
+          "MONGODB_URL",
+          "JWT_SECRET"
+        ]
+      }
+    },
+    {
+      "set": "holdout",
+      "repo": "django/djangoproject.com",
+      "kind": "Django site (manage.py, uv, Docker Compose)",
+      "expect": {
+        "repoType": "code",
+        "run": [
+          "python manage.py runserver",
+          "docker compose up"
+        ],
+        "install": [
+          "uv sync",
+          "pip install"
+        ]
+      }
+    }
+  ]
+}
