@@ -119,7 +119,22 @@ describe("validator counters used by the evals", () => {
       inventedFolders: 1,
       stepsFromFacts: false,
       cloneAdded: true,
+      runAdded: false,
     });
+  });
+
+  test("puts the run command back when the AI drops it (gothinkster/node-express-realworld-example-app)", () => {
+    const f = extractFacts(snap({ files: { "package.json": JSON.stringify({ scripts: { start: "nx serve api" } }) } }));
+    const guide = validateGuide({ summary: "An API.", setup_steps: [{ title: "Install", commands: ["npm install"] }] }, f, "");
+    assert.ok(guide.setupSteps.some((st) => st.commands.some((c) => c.command === "npm start")));
+    assert.equal(guide.checks.runAdded, true);
+  });
+
+  test("does not add the run step again when the AI kept it", () => {
+    const f = extractFacts(snap({ files: { "package.json": JSON.stringify({ scripts: { start: "nx serve api" } }) } }));
+    const guide = validateGuide({ summary: "An API.", setup_steps: [{ title: "Start", commands: ["npm  start"] }] }, f, "");
+    assert.equal(guide.setupSteps.filter((st) => st.commands.some((c) => c.command.replace(/\s+/g, " ") === "npm start")).length, 1);
+    assert.equal(guide.checks.runAdded, false);
   });
 
   test("long summaries end at a full sentence, not mid-word", () => {
