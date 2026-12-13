@@ -106,18 +106,37 @@ Each fix has a unit test named after the repo that exposed it (`backend/test/eva
 
 ## 4. Results: AI explanation
 
-> **To fill in:** run `npm run eval` with your OpenRouter key and copy the numbers from `backend/evals/results/full.md` here.
+### Run 1: `openrouter/free` (Dec 13, 2026)
+
+`openrouter/free` lets OpenRouter pick a free model for every request. Full report: [`backend/evals/results/2026-12-13-full-openrouter-free.md`](../backend/evals/results/2026-12-13-full-openrouter-free.md).
 
 | Metric | Result |
 |---|---|
-| AI answered (no fallback) | |
-| AI commands marked unverified | |
-| Env variables invented by the AI | |
-| Folders invented by the AI | |
-| AI forgot the clone step | |
-| Time per repo (median / slowest 10%) | |
+| Repos fully correct (what the user sees) | **17/18** (holdout 4/4) |
+| AI answered in time (no fallback) | **5/18 (28%)** |
+| AI commands not found in the repo (marked unverified) | 0/13 |
+| Env variables invented by the AI (removed) | 0/3 |
+| Folders invented by the AI (removed) | 0/45 |
+| AI forgot the `git clone` step (added back) | 4 of 5 answers |
+| Time per repo (median) | 46 s (most requests hit the 45 s AI deadline) |
 
-Free models on OpenRouter change over time (`openrouter/free` picks one), so these numbers vary between runs. The fact-extraction results above do not depend on the model.
+**What this run taught us:**
+
+1. **The fallback design works.** In 13 of 18 repos the AI was too slow or returned nothing, and the user still got a correct, facts-only guide instead of an error.
+2. **No hallucinated commands, variables or folders** in the 5 AI answers. That is a small sample, so it is a good sign, not proof.
+3. **The AI can make a guide worse by leaving things out.** It skipped `git clone` in 4 of 5 answers, and once dropped the project's only run command (`npm start` in gothinkster/node-express-realworld-example-app), which made that repo fail. Blocking invented commands was not enough: the validator now also restores the clone step and the main run step.
+4. **Random free models are the bottleneck.** The ones that answered were `nvidia/nemotron-3.5-super-vl:free` (3/3, 24–46 s) and `liquid/lfm-3-1.7b:free` (2/2, about 24 s). Others timed out or spent their whole token budget "thinking" and returned an empty reply.
+
+The same run also exposed a **timeout bug**: one free model took 306 s although each request had a 45 s timeout. Axios's `timeout` only fires when the connection goes silent, and OpenRouter's keep-alive bytes kept resetting it. A hard `AbortSignal.timeout` deadline fixed it (tested against a real server that trickles bytes forever).
+
+### Next: pick a model by measurement
+
+Run the same eval with one fixed model at a time and keep the one with the most correct, on-time answers:
+
+```bash
+OPENROUTER_MODEL=liquid/lfm-3-1.7b:free npm run eval            # macOS/Linux
+$env:OPENROUTER_MODEL="liquid/lfm-3-1.7b:free"; npm run eval     # Windows PowerShell
+```
 
 ## 5. How far it scales
 

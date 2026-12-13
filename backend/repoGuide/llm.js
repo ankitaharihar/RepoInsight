@@ -150,6 +150,14 @@ function validateGuide(candidate, facts, readme) {
   // Every guide starts with cloning; models sometimes skip it.
   const cloneAdded = !finalSteps.some((step) => step.commands.some((c) => /^git clone\b/.test(c.command)));
   if (cloneAdded) finalSteps.unshift(fallbackSteps[0]);
+  // The model may also drop the command that starts the project (seen in the evals:
+  // gothinkster/node-express-realworld-example-app lost `npm start`). Put the main
+  // project's run step back if none of its commands survived.
+  const norm = (c) => c.trim().replace(/\s+/g, " ");
+  const factRun = fallbackSteps.find((step) => step.title.startsWith("Run ") && step.commands.length);
+  const shown = new Set(finalSteps.flatMap((step) => step.commands.map((c) => norm(c.command))));
+  const runAdded = Boolean(factRun) && setupSteps.length > 0 && !factRun.commands.some((c) => shown.has(norm(c.command)));
+  if (runAdded) finalSteps.push(factRun);
 
   // What the validator caught in the raw AI answer. Used by the evals (npm run eval).
   const checks = {
@@ -161,6 +169,7 @@ function validateGuide(candidate, facts, readme) {
     inventedFolders: aiFolders.length - aiFolders.filter((f) => knownTopLevel.has(f.path.split("/")[0])).length,
     stepsFromFacts: setupSteps.length === 0,
     cloneAdded,
+    runAdded,
   };
 
   return {

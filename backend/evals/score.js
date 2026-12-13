@@ -98,6 +98,7 @@ function summarize(rows) {
     aiFolders: sum("aiFolders"),
     inventedFolders: sum("inventedFolders"),
     cloneAdded: aiChecks.filter((c) => c.cloneAdded).length,
+    runAdded: aiChecks.filter((c) => c.runAdded).length,
     medianMs: median(ok.map((r) => r.ms)),
     p90Ms: percentile(ok.map((r) => r.ms), 90),
   };
