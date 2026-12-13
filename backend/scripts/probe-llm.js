@@ -45,7 +45,7 @@ const facts = {
         reasoning: { effort: "low", exclude: true },
         response_format: { type: "json_object" },
       },
-      { headers: { Authorization: `Bearer ${key}` }, timeout: 60000 }
+      { headers: { Authorization: `Bearer ${key}` }, timeout: 60000, signal: AbortSignal.timeout(60000) }
     );
     const choice = data.choices?.[0];
     const reply = choice?.message?.content || "";

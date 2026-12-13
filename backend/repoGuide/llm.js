@@ -305,7 +305,11 @@ async function explainRepo(
             "Content-Type": "application/json",
             "X-Title": "RepoInsight",
           },
+          // `timeout` alone only fires when the connection goes silent. OpenRouter sends
+          // small "processing" keep-alives while a model thinks, which reset it (a free
+          // model once took 306 s). The abort signal is a hard deadline.
           timeout: Math.min(45000, remaining - 2000),
+          signal: AbortSignal.timeout(Math.min(45000, remaining - 2000)),
         }
       );
       const choice = data?.choices?.[0];
@@ -321,7 +325,7 @@ async function explainRepo(
       );
     } catch (error) {
       console.warn(`[repo-guide] AI request failed (attempt ${attempt}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
-      if (error.code === "ECONNABORTED") return slowFallback;
+      if (error.code === "ECONNABORTED" || error.code === "ERR_CANCELED") return slowFallback;
       // Rate limit, bad key or no credits: retrying only wastes another request.
       if ([401, 402, 403, 429].includes(error.response?.status)) {
         return {
