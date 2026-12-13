@@ -128,7 +128,9 @@ function detectFrameworks(depNames, table) {
 function nodePackageManager(dir, pathSet) {
   if (pathSet.has(joinPath(dir, "pnpm-lock.yaml")) || pathSet.has("pnpm-lock.yaml")) return "pnpm";
   if (pathSet.has(joinPath(dir, "yarn.lock")) || pathSet.has("yarn.lock")) return "yarn";
-  if (pathSet.has(joinPath(dir, "bun.lockb")) || pathSet.has("bun.lockb")) return "bun";
+  for (const lock of ["bun.lock", "bun.lockb"]) {
+    if (pathSet.has(joinPath(dir, lock)) || pathSet.has(lock)) return "bun";
+  }
   return "npm";
 }
 
@@ -204,10 +206,28 @@ function extractPythonProject(dir, files, pathSet, readme = "") {
 
   // Run commands for this project that the README documents (e.g. "python bot/bot.py").
   const readmeRunCommands = [];
-  for (const m of String(readme).matchAll(/\bpython3?\s+((?:[\w.-]+\/)*[\w.-]+\.py)\b/g)) {
+  // "python app.py", "streamlit run Chatbot.py": the file must exist in the repo.
+  for (const m of String(readme).matchAll(/\b(?:python3?|streamlit run)\s+((?:[\w.-]+\/)*[\w.-]+\.py)\b/g)) {
     const command = m[0];
     const isTestFile = /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(m[1]);
     if (pathSet.has(m[1]) && !isTestFile && !readmeRunCommands.includes(command)) readmeRunCommands.push(command);
+  }
+  // "uvicorn main:app --reload", "gunicorn app:app": the module file must exist.
+  for (const m of String(readme).matchAll(/\b(?:uvicorn|gunicorn)\s+([\w.]+):\w+[^\n`]*/g)) {
+    const command = m[0].trim();
+    const modulePath = `${m[1].replace(/\./g, "/")}.py`;
+    if ((pathSet.has(modulePath) || pathSet.has(joinPath(dir, modulePath))) && !readmeRunCommands.includes(command)) readmeRunCommands.push(command);
+  }
+
+  // Flask apps started with `flask run` (FLASK_APP set in .flaskenv).
+  const flaskenvPath = joinPath(dir, ".flaskenv");
+  if (deps.includes("flask") && /^\s*FLASK_APP\s*=/m.test(files[flaskenvPath] || "")) {
+    commands.push({ purpose: "run", command: "flask run", source: `${flaskenvPath} → FLASK_APP` });
+  }
+  // Streamlit apps are started with `streamlit run <file>`, not `python <file>`.
+  if (deps.includes("streamlit")) {
+    const appFile = ["streamlit_app.py", "app.py", "main.py", "Home.py"].map((f) => joinPath(dir, f)).find((p) => pathSet.has(p));
+    if (appFile) commands.push({ purpose: "run", command: `streamlit run ${appFile.slice(dir ? dir.length + 1 : 0)}`, source: `${reqPath in files ? reqPath : pyprojectPath} → streamlit + ${appFile}` });
   }
 
   const managePath = joinPath(dir, "manage.py");
@@ -334,6 +354,12 @@ function extractFacts(snapshot) {
     if (project) projects.push(project);
   }
 
+  // Example apps, docs and test fixtures (e.g. flask/examples/*) are not the project.
+  const SIDE = /(^|\/)(examples?|samples?|demos?|docs?|tests?|fixtures?)(\/|$)/;
+  if (projects.some((p) => !SIDE.test(p.dir === "." ? "" : p.dir))) {
+    for (let i = projects.length - 1; i >= 0; i -= 1) if (SIDE.test(projects[i].dir)) projects.splice(i, 1);
+  }
+
   const envVars = [];
   const envSources = [];
   for (const path of Object.keys(files)) {
@@ -341,6 +367,21 @@ function extractFacts(snapshot) {
     envSources.push(path);
     for (const v of parseEnvExample(files[path])) {
       if (!envVars.some((e) => e.name === v.name)) envVars.push({ ...v, source: path });
+    }
+  }
+
+  // No example file: fall back to a committed root .env (names only, values are dropped)
+  // and to NAME= lines inside README code blocks.
+  if (!envSources.length && files[".env"] !== undefined) {
+    for (const v of parseEnvExample(files[".env"])) {
+      if (!envVars.some((e) => e.name === v.name)) envVars.push({ name: v.name, hasDefault: v.hasDefault, source: ".env" });
+    }
+  }
+  if (!envVars.length) {
+    for (const block of String(readme).matchAll(/```[^\n]*\n([\s\S]*?)```/g)) {
+      for (const m of block[1].matchAll(/^\s*(?:export\s+)?([A-Z][A-Z0-9_]{2,})=/gm)) {
+        if (!envVars.some((e) => e.name === m[1])) envVars.push({ name: m[1], hasDefault: false, source: "README" });
+      }
     }
   }
 
@@ -352,6 +393,10 @@ function extractFacts(snapshot) {
   if (docker.compose) dockerCommands.push({ purpose: "run", command: "docker compose up --build", source: docker.compose, cd: [] });
   else if (docker.dockerfile && !dirOf(docker.dockerfile)) {
     dockerCommands.push({ purpose: "build", command: `docker build -t ${lower(snapshot.repo)} .`, source: docker.dockerfile, cd: [] });
+    // Use the README's own `docker run` line, preferring the one for the image built above.
+    const runs = [...String(readme).matchAll(/^\s*\$?\s*(docker run [^\n`]+?)\s*$/gm)].map((m) => m[1]);
+    const run = runs.find((r) => r.endsWith(` ${lower(snapshot.repo)}`)) || runs[0];
+    if (run) dockerCommands.push({ purpose: "run", command: run, source: "README", cd: [] });
   }
 
   const makefilePath = Object.keys(files).find((p) => lower(p) === "makefile");
@@ -368,7 +413,8 @@ function extractFacts(snapshot) {
   };
   const ci = paths.filter((p) => p.startsWith(".github/workflows/")).slice(0, 5);
 
-  const docsOnly = projects.length === 0 && !docker.dockerfile && !paths.some((p) => CODE_FILE.test(p));
+  // CI helper scripts (.github/) don't make a link list a code project.
+  const docsOnly = projects.length === 0 && !docker.dockerfile && !paths.some((p) => CODE_FILE.test(p) && !p.startsWith(".github/"));
 
   const missing = [];
   if (!readme.trim()) missing.push("No README file");
@@ -382,7 +428,7 @@ function extractFacts(snapshot) {
   if (projects.some((p) => p.kind === "python" && !p.commands.some((c) => c.purpose === "run") && !readmeRunsPython(p)) && !docker.dockerfile) {
     missing.push("No documented Python run command (entry point must be guessed)");
   }
-  if (!envSources.length && paths.some((p) => /(^|\/)\.env$/.test(p))) {
+  if (!envSources.length && paths.some((p) => /(^|\/)\.env$/.test(p) && !SIDE.test(p))) {
     missing.push("A .env file is committed to the repo (it may contain secrets) and there is no .env.example");
   }
   // Tests and CI only make sense for code.

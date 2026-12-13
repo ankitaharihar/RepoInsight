@@ -79,6 +79,14 @@ const scrubJargon = (text) =>
     .replace(/\bFACTS\b/g, "the repo files")
     .replace(/\bREADME\.readmeRunCommands\b/g, "the README");
 const asString = (v, max = 400) => (typeof v === "string" ? scrubJargon(v.trim()).slice(0, max) : "");
+// For prose: cut at the last full sentence that fits, not in the middle of a word.
+const asProse = (v, max) => {
+  const text = asString(v, 100000);
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > max * 0.4 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
+};
 const asStringList = (v, maxItems = 8, maxLen = 300) =>
   Array.isArray(v) ? v.map((x) => asString(x, maxLen)).filter(Boolean).slice(0, maxItems) : [];
 
@@ -110,7 +118,8 @@ function validateGuide(candidate, facts, readme) {
     }))
     .filter((step) => step.title);
 
-  const envVars = (Array.isArray(candidate.env_vars) ? candidate.env_vars : [])
+  const aiEnv = Array.isArray(candidate.env_vars) ? candidate.env_vars : [];
+  const envVars = aiEnv
     .filter((v) => knownEnv.has(asString(v?.name, 100)))
     .map((v) => ({
       name: v.name,
@@ -123,25 +132,40 @@ function validateGuide(candidate, facts, readme) {
     if (!envVars.some((e) => e.name === v.name)) envVars.push({ name: v.name, purpose: "", whereToGet: "", source: v.source });
   }
 
-  const structure = (Array.isArray(candidate.structure) ? candidate.structure : [])
+  const aiFolders = (Array.isArray(candidate.structure) ? candidate.structure : [])
     .map((s) => ({ path: asString(s?.path, 120).replace(/\/+$/, ""), purpose: asString(s?.purpose, 200) }))
-    .filter((s) => s.path && knownTopLevel.has(s.path.split("/")[0]))
+    .filter((s) => s.path);
+  const structure = aiFolders
+    .filter((s) => knownTopLevel.has(s.path.split("/")[0]))
     .map((s) => ({ ...s, purpose: s.purpose || facts.structure.find((f) => f.path === s.path)?.knownPurpose || "" }))
     .slice(0, 15);
 
-  const summary = asString(candidate.summary, 600);
+  const summary = asProse(candidate.summary, 600);
   if (!summary) return null;
   // Model explained the project but gave no usable steps: use the verified steps from the facts.
   const fallbackSteps = buildFallbackGuide(facts).setupSteps;
-  const finalSteps = setupSteps.length > 0 ? setupSteps : fallbackSteps;
+  // Count the model's own commands before anything is added to its steps.
+  const aiCommands = setupSteps.flatMap((step) => step.commands).filter((c) => !c.comment);
+  const finalSteps = setupSteps.length > 0 ? [...setupSteps] : fallbackSteps;
   // Every guide starts with cloning; models sometimes skip it.
-  if (!finalSteps.some((step) => step.commands.some((c) => /^git clone\b/.test(c.command)))) {
-    finalSteps.unshift(fallbackSteps[0]);
-  }
+  const cloneAdded = !finalSteps.some((step) => step.commands.some((c) => /^git clone\b/.test(c.command)));
+  if (cloneAdded) finalSteps.unshift(fallbackSteps[0]);
+
+  // What the validator caught in the raw AI answer. Used by the evals (npm run eval).
+  const checks = {
+    aiCommands: aiCommands.length,
+    unverifiedCommands: aiCommands.filter((c) => !c.verified).length,
+    aiEnvVars: aiEnv.length,
+    inventedEnvVars: aiEnv.filter((v) => !knownEnv.has(asString(v?.name, 100))).length,
+    aiFolders: aiFolders.length,
+    inventedFolders: aiFolders.length - aiFolders.filter((f) => knownTopLevel.has(f.path.split("/")[0])).length,
+    stepsFromFacts: setupSteps.length === 0,
+    cloneAdded,
+  };
 
   return {
     summary,
-    audience: asString(candidate.audience, 300),
+    audience: asProse(candidate.audience, 300),
     techStack: asStringList(candidate.tech_stack, 15, 60),
     setupSteps: finalSteps,
     envVars,
@@ -150,6 +174,7 @@ function validateGuide(candidate, facts, readme) {
     firstContribution: asStringList(candidate.first_contribution, 5),
     openQuestions: asStringList(candidate.open_questions, 6),
     missing: facts.missing,
+    checks,
   };
 }
 

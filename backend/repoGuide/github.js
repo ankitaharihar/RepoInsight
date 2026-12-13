@@ -50,6 +50,10 @@ const KEY_FILE_NAMES = new Set([
   "procfile",
   "vercel.json",
   "netlify.toml",
+  ".flaskenv",
+  // Read only when it sits in the repo root (see selectKeyFiles). We keep variable
+  // NAMES from it, never values.
+  ".env",
   ".nvmrc",
   ".python-version",
   "runtime.txt",
@@ -85,13 +89,17 @@ function parseRepoInput(input) {
 const depthOf = (path) => path.split("/").length - 1;
 const baseName = (path) => path.split("/").pop().toLowerCase();
 
+// Example apps, docs and test fixtures are not "the project". Read them last.
+const SIDE_FOLDER = /(^|\/)(examples?|samples?|demos?|docs?|tests?|fixtures?)\//;
+
 /** Picks key files from the tree: root first, then up to 2 folders deep, skipping vendored code. */
 function selectKeyFiles(paths) {
   const ignored = /(^|\/)(node_modules|vendor|dist|build|\.venv|venv|__pycache__|\.next|coverage)\//;
 
   return paths
     .filter((path) => depthOf(path) <= 2 && !ignored.test(path) && KEY_FILE_NAMES.has(baseName(path)))
-    .sort((a, b) => depthOf(a) - depthOf(b) || a.localeCompare(b))
+    .filter((path) => baseName(path) !== ".env" || depthOf(path) === 0)
+    .sort((a, b) => SIDE_FOLDER.test(a) - SIDE_FOLDER.test(b) || depthOf(a) - depthOf(b) || a.localeCompare(b))
     .slice(0, MAX_KEY_FILES);
 }
 
