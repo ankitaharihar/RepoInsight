@@ -180,3 +180,45 @@ describe("eval scoring", () => {
     assert.equal(s.medianMs, 2000);
   });
 });
+
+describe("AI request deadline", () => {
+  const { explainRepo } = require("../repoGuide/llm");
+  const facts = extractFacts(snap({ files: { "package.json": JSON.stringify({ scripts: { dev: "vite" } }) } }));
+
+  test("every AI request carries a hard abort deadline, not only an idle timeout", async () => {
+    let opts;
+    const http = { post: async (_u, _b, o) => { opts = o; return { data: { choices: [{ message: { content: JSON.stringify({ summary: "S." }) } }] } }; } };
+    await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 50000 });
+    assert.ok(opts.signal instanceof AbortSignal);
+  });
+
+  test("a request cut by the deadline returns the facts-only guide without a second try", async () => {
+    let calls = 0;
+    const http = { post: async () => { calls += 1; throw Object.assign(new Error("canceled"), { code: "ERR_CANCELED", name: "CanceledError" }); } };
+    const out = await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 50000 });
+    assert.equal(calls, 1);
+    assert.equal(out.source, "facts-only");
+    assert.match(out.warning, /too long/);
+  });
+
+  test("a trickling server is cut at the deadline (real HTTP)", async () => {
+    const httpLib = require("node:http");
+    const axios = require("axios");
+    const server = httpLib.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      const t = setInterval(() => res.write(" "), 200); // keep-alive bytes, never finishes
+      res.on("close", () => clearInterval(t));
+    });
+    await new Promise((r) => server.listen(0, r));
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const http = { post: (_u, body, o) => axios.post(url, body, o) };
+    const started = Date.now();
+    // 13 s budget -> attempt allowed, request deadline = 11 s. Shrink with a fake clock instead of waiting.
+    const out = await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 13000 });
+    const took = Date.now() - started;
+    server.closeAllConnections?.();
+    server.close();
+    assert.equal(out.source, "facts-only");
+    assert.ok(took < 12500, `took ${took} ms`);
+  });
+});
