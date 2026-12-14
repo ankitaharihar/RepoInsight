@@ -110,6 +110,7 @@ Then fill in `backend/.env` (see the table below). For a quick local try, these 
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | For "Login with GitHub" | GitHub → Settings → Developer settings → OAuth Apps → New. Callback URL: `http://localhost:5000/auth/github/callback` |
 | `GITHUB_TOKEN` | Recommended | A fine-grained token with **public repositories, read-only**. Raises the GitHub limit from 60 to 5,000 requests per hour |
 | `OPENROUTER_API_KEY` | For AI guides | Free key from [openrouter.ai/keys](https://openrouter.ai/keys). Without it you still get facts-only guides |
+| `OPENROUTER_MODEL`, `OPENROUTER_FALLBACK_MODEL` | Optional | Model for the first AI try, and a different one for the second try. Both default to `openrouter/free` |
 | `MONGO_URI` | Optional locally | MongoDB Atlas connection string. Without it, cache and quota live in memory |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional | Google Cloud Console → Credentials → OAuth client |
 | `EMAIL_*` | Optional | SMTP settings for the welcome email |
