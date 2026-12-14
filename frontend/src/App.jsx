@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import axios from 'axios'
 import './App.css'
-import Charts from './components/Charts'
 import RepoGuide from './components/RepoGuide'
+import Footer from './components/Footer'
 import { parseGitHubUsername } from './githubUsername'
+import { readRepoParam } from './repoLink'
+
+// Charts pull in the big charting library: load them only when a profile is shown.
+const Charts = lazy(() => import('./components/Charts'))
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 const AUTH_TOKEN_KEY = 'repoinsight_auth_token'
@@ -41,15 +45,20 @@ export default function App() {
   const [languageFilter, setLanguageFilter] = useState('all')
   const [sortBy, setSortBy] = useState('stars')
   const [includeForks, setIncludeForks] = useState(true)
-  const [view, setView] = useState('profile')
-  const [repoInput, setRepoInput] = useState('')
+  // A shared link like /?repo=owner/name opens straight on that repo's guide.
+  const [linkedRepo] = useState(() => readRepoParam(window.location.search))
+  const [view, setView] = useState(linkedRepo ? 'repo' : 'profile')
+  const [repoInput, setRepoInput] = useState(linkedRepo)
+  const [loginError, setLoginError] = useState(() => new URLSearchParams(window.location.search).get('login_error') || '')
 
   const location = useLocation()
 
-  // Handle OAuth callback token once, then hard reload for clean app bootstrap.
+  // OAuth callback: the token arrives in the #fragment (never sent to servers or logs).
+  // The ?token= query is still read so a login started before this update keeps working.
   useEffect(() => {
-    const params = new URLSearchParams(location.search)
-    const token = params.get('token')
+    const hashParams = new URLSearchParams(window.location.hash.slice(1))
+    const queryParams = new URLSearchParams(location.search)
+    const token = hashParams.get('token') || queryParams.get('token')
 
     if (!token) return
 
@@ -57,6 +66,14 @@ export default function App() {
     window.history.replaceState({}, document.title, location.pathname)
     window.location.reload()
   }, [location.search, location.pathname])
+
+  useEffect(() => {
+    if (!loginError) return
+    const params = new URLSearchParams(window.location.search)
+    params.delete('login_error')
+    const rest = params.toString()
+    window.history.replaceState({}, document.title, `${window.location.pathname}${rest ? `?${rest}` : ''}`)
+  }, [loginError])
 
   // Resolve signed-in user from token on initial load.
   useEffect(() => {
@@ -337,8 +354,6 @@ export default function App() {
       <nav className="navbar">
         <div className="nav-left">
           <div className="logo">RepoInsight</div>
-          {authUser && <a href="#" className="nav-link">Light</a>}
-          {authUser && <a href="#" className="nav-link">History</a>}
         </div>
         <div className="nav-right">
           {authUser ? (
@@ -346,109 +361,61 @@ export default function App() {
               <span className="user-name">{authUser.login}</span>
               <button onClick={handleLogout} className="logout-btn">Logout</button>
             </>
-          ) : null}
+          ) : (
+            oauthConfig.github && <a href={getAuthUrl('github')} className="nav-signin">Sign in</a>
+          )}
         </div>
       </nav>
 
-      {!authUser ? (
-        <div className="landing-section">
-          <div className="landing-content">
-            <div className="landing-brand">
-              <div className="landing-brand-mark">R</div>
-              <div className="landing-brand-text">RepoInsight</div>
-            </div>
-            <h1>Unlock the Power of RepoInsight</h1>
-            <p>Analyze GitHub profiles and repositories with a clean, focused workflow.</p>
+      {loginError && (
+        <div className="login-error-banner" role="alert">
+          Sign-in did not work ({loginError.replace(/_/g, ' ')}). Please try again.
+          <button type="button" onClick={() => setLoginError('')} aria-label="Dismiss">×</button>
+        </div>
+      )}
 
-            <div
-              className="search-box-landing"
-              onClick={() => {
-                if (!authUser) {
-                  initiateLogin('github')
-                }
-              }}
-            >
-              <div className="search-input-wrap">
-                <input
-                  type="text"
-                  placeholder="Enter GitHub username (e.g., torvalds)"
-                  value={username}
-                  onChange={(e) => {
-                    if (!authUser) return
-                    const nextValue = e.target.value
-                    setUsername(nextValue)
-                    handleSuggestionSearch(nextValue)
-                    setShowSuggestions(true)
-                  }}
-                  onClick={() => {
-                    if (!authUser) {
-                      initiateLogin('github')
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown') {
-                      setActiveIndex((prev) => (prev < suggestions.length - 1 ? prev + 1 : prev))
-                    } else if (e.key === 'ArrowUp') {
-                      setActiveIndex((prev) => (prev > 0 ? prev - 1 : 0))
-                    } else if (e.key === 'Enter') {
-                      e.preventDefault()
-                      if (!authUser) {
-                        initiateLogin('github')
-                        return
-                      }
-                      if (activeIndex >= 0) {
-                        handleAnalyzeAction(suggestions[activeIndex].login)
-                        setShowSuggestions(false)
-                      } else {
-                        handleAnalyzeAction()
-                      }
-                    }
-                  }}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
-                />
-                {showSuggestions && (suggestionsLoading || suggestions.length > 0) && (
-                  <div className="suggestions-list">
-                    {suggestionsLoading ? (
-                      <div className="suggestion-item suggestion-state">Loading suggestions...</div>
-                    ) : suggestions.length > 0 ? (
-                      suggestions.map((user, index) => (
-                        <div
-                          key={user.id}
-                          className={`suggestion-item ${index === activeIndex ? 'active' : ''}`}
-                          onMouseEnter={() => setActiveIndex(index)}
-                          onPointerDown={(event) => {
-                            event.preventDefault()
-                            selectSuggestion(user.login)
-                          }}
-                        >
-                          <img src={user.avatar_url} alt="" className="avatar" />
-                          <span>{user.login}</span>
-                        </div>
-                      ))
-                    ) : (
-                      <div className="suggestion-item suggestion-state">No suggestions found</div>
-                    )}
-                  </div>
-                )}
-              </div>
-              <button
-                onClick={() => {
-                  if (!authUser) {
-                    initiateLogin('github')
-                    return
-                  }
-                  if (activeIndex >= 0 && suggestions[activeIndex]) {
-                    handleAnalyzeAction(suggestions[activeIndex].login)
-                    setShowSuggestions(false)
-                  } else {
-                    handleAnalyzeAction()
-                  }
-                }}
-                className="btn-primary"
-              >
-                Analyze
-              </button>
-            </div>
+      {!authUser ? (
+        <main className="landing-section">
+          <div className="landing-hero">
+            <h1>Understand any GitHub repo in minutes</h1>
+            <p>
+              Paste a repository link. RepoInsight reads its real config files and README, then gives you
+              setup steps, the environment variables you need and a map of the project. Every command is
+              checked against the repo, and anything it could not verify is clearly marked.
+            </p>
+            <p className="landing-note">Free to try, no sign-in needed.</p>
+          </div>
+
+          <RepoGuide
+            apiBaseUrl={API_BASE_URL}
+            repoInput={repoInput}
+            setRepoInput={setRepoInput}
+            autoRun={Boolean(linkedRepo)}
+            onLogin={() => initiateLogin('github')}
+            canLogin={oauthConfig.github}
+          />
+
+          <section className="how-it-works" aria-labelledby="how-title">
+            <h2 id="how-title">How it works</h2>
+            <ol className="how-steps">
+              <li>
+                <strong>Reads the real files</strong>
+                <span>package.json, requirements.txt, Dockerfile, .env.example, the README and more.</span>
+              </li>
+              <li>
+                <strong>Shows verified steps first</strong>
+                <span>In about 2 seconds you get commands that come straight from those files.</span>
+              </li>
+              <li>
+                <strong>AI fills in the why</strong>
+                <span>An AI explanation is added, then checked again so it cannot invent commands or env vars.</span>
+              </li>
+            </ol>
+          </section>
+
+          <section className="landing-signin" aria-labelledby="signin-title">
+            <h2 id="signin-title">Want more?</h2>
+            <p>Sign in to get 5 AI guides a day and to analyze GitHub profiles (languages, activity and repos).</p>
             <div className="auth-options-hero">
               {oauthConfig.github ? (
                 <a href={getAuthUrl('github')} className="login-btn hero-primary-btn">Continue with GitHub</a>
@@ -461,8 +428,8 @@ export default function App() {
                 <button className="login-btn google-login-btn disabled hero-secondary-btn" disabled>Continue with Google</button>
               )}
             </div>
-          </div>
-        </div>
+          </section>
+        </main>
       ) : (
         <div className="dashboard">
           <div className="hero-section">
@@ -489,7 +456,14 @@ export default function App() {
           </div>
 
           {view === 'repo' && (
-            <RepoGuide apiBaseUrl={API_BASE_URL} repoInput={repoInput} setRepoInput={setRepoInput} />
+            <RepoGuide
+              apiBaseUrl={API_BASE_URL}
+              repoInput={repoInput}
+              setRepoInput={setRepoInput}
+              autoRun={Boolean(linkedRepo)}
+              onLogin={() => initiateLogin('github')}
+              canLogin={oauthConfig.github}
+            />
           )}
 
           {view === 'profile' && (
@@ -570,7 +544,9 @@ export default function App() {
 
           {userData && (
             <>
-              <Charts userData={userData} repos={filteredRepos} />
+              <Suspense fallback={<p className="rg-muted" style={{ textAlign: 'center' }}>Loading charts…</p>}>
+                <Charts userData={userData} repos={filteredRepos} />
+              </Suspense>
 
               <div className="repo-section">
                 <div className="repo-controls">
@@ -637,6 +613,8 @@ export default function App() {
           )}
         </div>
       )}
+
+      <Footer />
     </div>
   )
 }

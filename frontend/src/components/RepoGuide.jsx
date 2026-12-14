@@ -1,11 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
+import { shareUrlFor, toOwnerRepo, writeRepoParam } from "../repoLink";
 
 // Paste a GitHub repo URL -> get a step-by-step guide that is checked
 // against the repo's real files. Commands that could not be verified are
 // clearly marked so users never run a guessed command blindly.
 
-function CopyButton({ text }) {
+function CopyButton({ text, label = "Copy" }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -21,22 +22,26 @@ function CopyButton({ text }) {
         }
       }}
     >
-      {copied ? "Copied" : "Copy"}
+      {copied ? "Copied" : label}
     </button>
   );
 }
+
+const EXAMPLES = ["fastapi/full-stack-fastapi-template", "vitejs/vite", "ankitaharihar/RepoInsight"];
 
 function SourceChip({ source }) {
   if (!source) return null;
   return <span className="rg-source" title="Where this came from">📄 {source}</span>;
 }
 
-export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
+export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun = false, onLogin, canLogin = true }) {
   const [loading, setLoading] = useState(false);
   const [aiPending, setAiPending] = useState(false);
   const [error, setError] = useState("");
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [data, setData] = useState(null);
   const runId = useRef(0);
+  const autoRan = useRef(false);
 
   const runGuide = async (value = repoInput) => {
     const repo = String(value || "").trim();
@@ -48,6 +53,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
     setLoading(true);
     setAiPending(false);
     setError("");
+    setNeedsLogin(false);
     setData(null);
 
     // Step 1 (~2s): verified steps straight from the repo files, no AI, no quota.
@@ -56,6 +62,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
       if (id !== runId.current) return;
       setData(preview.data);
       setLoading(false);
+      writeRepoParam(toOwnerRepo(preview.data.repo || repo));
       if (preview.data.cached) return; // the full AI guide for this commit is already saved
     } catch (err) {
       if (id !== runId.current) return;
@@ -73,13 +80,23 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
     } catch (err) {
       if (id !== runId.current) return;
       const message = err.response?.data?.message || "The AI explanation did not arrive in time.";
+      if (err.response?.data?.loginRequired) setNeedsLogin(true);
       setData((prev) => (prev ? { ...prev, warning: `${message} The steps below come straight from the repo files.` } : prev));
     } finally {
       if (id === runId.current) setAiPending(false);
     }
   };
 
+  // Opened from a shared link (?repo=owner/name): start right away, once.
+  useEffect(() => {
+    if (!autoRun || autoRan.current || !repoInput) return;
+    autoRan.current = true;
+    runGuide(repoInput);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun]);
+
   const guide = data?.guide;
+  const ownerRepo = toOwnerRepo(data?.repo);
   const unverifiedCount = guide ? guide.setupSteps.flatMap((s) => s.commands).filter((c) => !c.verified && !c.comment).length : 0;
 
   return (
@@ -107,6 +124,24 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
           </div>
           {error && <p className="error-message">{error}</p>}
           {loading && <p className="rg-muted">Reading the config files and README…</p>}
+          {!data && !loading && (
+            <div className="rg-examples">
+              <span className="rg-muted">Try an example:</span>
+              {EXAMPLES.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  className="rg-example"
+                  onClick={() => {
+                    setRepoInput(example);
+                    runGuide(example);
+                  }}
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -128,11 +163,22 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput }) {
               </span>
               {data.cached && <span className="rg-badge">cached</span>}
               {aiPending && <span className="rg-badge ai rg-pulse">✨ AI is writing a fuller explanation…</span>}
-              {data.usage && !data.preview && <span className="rg-badge">{data.usage.limit - data.usage.used} guides left today</span>}
+              {data.usage && !data.preview && (
+                <span className="rg-badge">
+                  {Math.max(0, data.usage.limit - data.usage.used)} AI guide{data.usage.limit - data.usage.used === 1 ? "" : "s"} left today
+                  {data.usage.signedIn === false ? " (free)" : ""}
+                </span>
+              )}
+              {ownerRepo && <CopyButton text={shareUrlFor(ownerRepo)} label="🔗 Copy share link" />}
             </div>
           </header>
 
           {data.warning && <p className="rg-warning">ℹ️ {data.warning}</p>}
+          {needsLogin && onLogin && canLogin && (
+            <p className="rg-login-cta">
+              <button type="button" className="btn-primary" onClick={onLogin}>Sign in with GitHub for 5 a day</button>
+            </p>
+          )}
 
           <div className="rg-card">
             <h3>What is this?</h3>

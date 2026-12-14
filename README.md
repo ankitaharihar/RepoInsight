@@ -113,8 +113,9 @@ Then fill in `backend/.env` (see the table below). For a quick local try, these 
 | `MONGO_URI` | Optional locally | MongoDB Atlas connection string. Without it, cache and quota live in memory |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional | Google Cloud Console → Credentials → OAuth client |
 | `EMAIL_*` | Optional | SMTP settings for the welcome email |
+| `REPO_GUIDE_DAILY_LIMIT`, `REPO_GUIDE_ANON_DAILY_LIMIT` | Optional | New AI guides per day for signed-in users (default 5) and for visitors without login (default 2) |
 
-`frontend/.env` only needs `VITE_API_BASE_URL=http://localhost:5000`.
+`frontend/.env` only needs `VITE_API_BASE_URL=http://localhost:5000`. Optional: `VITE_GOATCOUNTER_CODE` turns on cookie-free visitor counts with [GoatCounter](https://www.goatcounter.com).
 
 > Never commit `.env` files. They are already in `.gitignore`.
 
@@ -174,7 +175,7 @@ On serverless hosts memory is not shared between requests, which is why the cach
 
 - **Public repos only.** Private repos are not read.
 - **AI guides take 20–50 seconds** on free models. The quick guide appears first so you are not left waiting.
-- **5 new AI guides per user per day** (`REPO_GUIDE_DAILY_LIMIT`). Cached guides and quick guides don't count.
+- **New AI guides per day:** 2 without login, 5 when signed in. Cached guides and quick guides don't count.
 - **Commands and env variables are checked, the summary text is not.** The "What is this?" paragraph is the AI's own wording.
 - Very large repos: only the 20,000 files closest to the root and up to 25 key files are read.
 - The profile dashboard shows up to 100 repositories.

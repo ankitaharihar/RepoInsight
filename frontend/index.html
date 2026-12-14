@@ -2,12 +2,47 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/x-icon" href="./src/assets/github logo.jpg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>RepoInsight</title>
+    <title>RepoInsight: understand and run any GitHub repo in minutes</title>
+    <meta name="description" content="Paste a GitHub repo link and get verified setup steps, the environment variables you need and a project map, checked against the repo's real files. Free, no sign-in needed." />
+    <link rel="canonical" href="https://repoinsight-analysis.netlify.app/" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#0f172a" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RepoInsight" />
+    <meta property="og:title" content="RepoInsight: understand and run any GitHub repo in minutes" />
+    <meta property="og:description" content="Verified setup steps, env vars and a project map for any public GitHub repo, checked against its real files." />
+    <meta property="og:url" content="https://repoinsight-analysis.netlify.app/" />
+    <meta property="og:image" content="https://repoinsight-analysis.netlify.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="RepoInsight: understand any GitHub repo in minutes" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RepoInsight: understand and run any GitHub repo in minutes" />
+    <meta name="twitter:description" content="Verified setup steps, env vars and a project map for any public GitHub repo." />
+    <meta name="twitter:image" content="https://repoinsight-analysis.netlify.app/og-image.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "RepoInsight",
+        "url": "https://repoinsight-analysis.netlify.app/",
+        "description": "Explains how to set up and run any public GitHub repository: verified setup commands, environment variables and a project map, checked against the repo's real files.",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Any",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": { "@type": "Person", "name": "Ankita Harihar", "url": "https://github.com/ankitaharihar" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>RepoInsight: understand and run any GitHub repo in minutes</h1>
+      <p>Paste a GitHub repository link and get verified setup steps, environment variables and a project map. This app needs JavaScript.</p>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

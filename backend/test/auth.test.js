@@ -53,9 +53,25 @@ test("billing endpoints no longer exist", async () => {
   assert.equal(res.status, 404);
 });
 
-test("repo guide requires login", async () => {
-  const res = await fetch(`${baseUrl}/api/repo-guide?repo=octo/shop`);
-  assert.equal(res.status, 401);
+test("repo guide can be tried without login (bad input still gets a clear 400)", async () => {
+  const res = await fetch(`${baseUrl}/api/repo-guide?repo=not%20a%20repo`);
+  assert.equal(res.status, 400);
+});
+
+test("API responses carry security headers and rate-limit headers", async () => {
+  const res = await fetch(`${baseUrl}/api`);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.ok(res.headers.get("ratelimit-policy"), "rate limit policy header is set");
+  assert.equal(res.headers.get("x-powered-by"), null);
+});
+
+test("OAuth errors redirect to the frontend without a token in the query", async () => {
+  delete process.env.GITHUB_CLIENT_ID;
+  const res = await fetch(`${baseUrl}/auth/github`, { redirect: "manual" });
+  assert.equal(res.status, 302);
+  const location = new URL(res.headers.get("location"));
+  assert.equal(location.searchParams.get("login_error"), "github_config_missing");
+  assert.equal(location.searchParams.get("token"), null);
 });
 
 test("repo guide rejects invalid input without using quota", async () => {

@@ -18,7 +18,7 @@ The profile routes are public.
 |---|---|---|
 | GET | `/auth/github` | Starts GitHub login (redirects) |
 | GET | `/auth/google` | Starts Google login (redirects) |
-| GET | `/auth/github/callback`, `/auth/google/callback` | Provider callbacks. Redirect to the frontend with `?token=<JWT>` or `?login_error=…` |
+| GET | `/auth/github/callback`, `/auth/google/callback` | Provider callbacks. Redirect to the frontend with `#token=<JWT>` (URL fragment, never sent to servers) or `?login_error=…` |
 | GET | `/auth/me` | The current user, from the JWT |
 | POST | `/auth/logout` | Clears the login cookies. The frontend also deletes its stored token |
 
@@ -28,6 +28,8 @@ The profile routes are public.
 
 ### `GET /api/repo-guide`
 
+Works without login. A `Authorization: Bearer <JWT>` header is optional and raises the daily AI limit from 2 to 5.
+
 | Query | Required | Description |
 |---|---|---|
 | `repo` | yes | `owner/name` or any GitHub URL to the repo |
@@ -36,7 +38,7 @@ The profile routes are public.
 **Example**
 
 ```bash
-curl -H "Authorization: Bearer $TOKEN" \
+curl \
   "http://localhost:5000/api/repo-guide?repo=ankitaharihar/Satark_visionbot"
 ```
 
@@ -91,7 +93,7 @@ curl -H "Authorization: Bearer $TOKEN" \
 | `warning` | Why the AI was skipped (too slow, rate limit…), or `null` |
 | `cached` | `true` if this came from the 24-hour cache (free, instant) |
 | `preview` | `true` for a `mode=facts` response |
-| `usage` | New AI guides used today and the daily limit |
+| `usage` | `{ used, limit, signedIn }`: new AI guides used today, the daily limit, and whether the caller is signed in |
 | `commands[].verified` | `false` means the repo's files don't support this command. The UI shows it as "unverified" |
 | `source` | The file a step or variable came from |
 | `guide.checks` | What the validator corrected in the AI answer. Used by the evals |
@@ -102,10 +104,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 |---|---|
 | 200 | Guide returned (AI or facts-only) |
 | 400 | `repo` is missing or not a GitHub repo |
-| 401 | Not logged in |
 | 404 | Repo not found or private |
 | 422 | Repo is empty |
-| 429 | Daily AI limit used up, or GitHub rate limit reached |
+| 429 | Daily AI limit used up (`loginRequired: true` when signing in would give more), too many requests per minute from one IP, or GitHub rate limit reached |
 | 502 | GitHub could not be read |
 
 ---

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy policy · RepoInsight</title>
+  <meta name="description" content="What data RepoInsight collects, why, how long it is kept and how to have it deleted." />
+  <link rel="canonical" href="https://repoinsight-analysis.netlify.app/privacy.html" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <style>
+    body { margin: 0; background: #0f172a; color: #cbd5e1; font: 16px/1.7 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    h1 { color: #f1f5f9; font-size: 2rem; margin: 0 0 0.25rem; }
+    h2 { color: #f1f5f9; font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+    a { color: #d8b4fe; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
+    th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid rgba(148,163,184,0.15); vertical-align: top; }
+    th { color: #94a3b8; font-weight: 600; }
+    .muted { color: #94a3b8; font-size: 0.9rem; }
+    .back { display: inline-block; margin-bottom: 1.5rem; text-decoration: none; }
+  </style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Back to RepoInsight</a>
+  <h1>Privacy policy</h1>
+  <p class="muted">Last updated: 14 December 2026</p>
+
+  <p>RepoInsight is a free, open-source tool made by Ankita Harihar. It explains how to set up public GitHub
+    repositories and shows public GitHub profile statistics. This page explains what data it uses, in plain words.</p>
+
+  <h2>Using it without signing in</h2>
+  <p>You can use the Repo Guide without an account. To limit each visitor to a few free AI guides per day,
+    the server counts requests using a <strong>one-way, salted hash of your IP address</strong>. The IP address
+    itself is not stored, and the daily counter is deleted automatically after 2 days.</p>
+
+  <h2>If you sign in with GitHub or Google</h2>
+  <p>Signing in asks GitHub (scopes <code>read:user</code> and <code>user:email</code>) or Google
+    (<code>openid email profile</code>) for your basic profile. RepoInsight cannot read your private repositories,
+    and it never posts or changes anything on your account.</p>
+  <table>
+    <thead><tr><th>Data</th><th>Why</th><th>Where and how long</th></tr></thead>
+    <tbody>
+      <tr><td>Account id, username, name, email, profile picture URL</td><td>To keep you signed in and show your name</td><td>Inside a signed login token stored in your browser for 7 days. Signing out removes it.</td></tr>
+      <tr><td>Account id and sign-in provider</td><td>To send the welcome email only once</td><td>Our database, until you ask us to delete it</td></tr>
+      <tr><td>Email address</td><td>One welcome email after your first sign-in. No marketing emails.</td><td>Not stored after sending</td></tr>
+      <tr><td>Number of AI guides used today</td><td>Daily limit</td><td>Our database, deleted automatically after 2 days</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Repositories and profiles you look up</h2>
+  <p>Only <strong>public</strong> GitHub data is read. A generated repo guide is saved for 24 hours so the next
+    person who asks about the same commit gets it instantly. To write the AI explanation, the repository's public
+    README and file list are sent to an AI model through OpenRouter. No personal data about you is sent with it.</p>
+
+  <h2>Services that process data</h2>
+  <ul>
+    <li><strong>Netlify</strong> hosts the website and <strong>Vercel</strong> hosts the API (both keep standard server logs).</li>
+    <li><strong>MongoDB Atlas</strong> stores the cache and the counters described above.</li>
+    <li><strong>GitHub</strong> and <strong>Google</strong> handle sign-in.</li>
+    <li><strong>OpenRouter</strong> forwards public repository text to the AI model.</li>
+    <li>If visitor statistics are turned on, <strong>GoatCounter</strong> counts page views without cookies and
+      without collecting personal data.</li>
+  </ul>
+  <p>RepoInsight does not sell data, does not show ads and does not use tracking cookies.</p>
+
+  <h2>Deleting your data</h2>
+  <p>Sign out to remove the login token from your browser. To have your account record deleted, open an issue on
+    <a href="https://github.com/ankitaharihar/RepoInsight/issues/new">GitHub</a> or email
+    <a href="mailto:ankitaharihar81@gmail.com">ankitaharihar81@gmail.com</a>. You can also revoke access any time in
+    your <a href="https://github.com/settings/applications">GitHub settings</a> or
+    <a href="https://myaccount.google.com/permissions">Google account</a>.</p>
+
+  <h2>Changes</h2>
+  <p>If this policy changes, the date at the top will change too. The full history is public in the
+    <a href="https://github.com/ankitaharihar/RepoInsight/commits/main/frontend/public/privacy.html">source code</a>.</p>
+</main>
+</body>
+</html>
