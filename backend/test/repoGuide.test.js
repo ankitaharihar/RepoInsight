@@ -172,6 +172,23 @@ describe("LLM output validation (anti-hallucination)", () => {
 });
 
 describe("explainRepo", () => {
+  test("second attempt switches to the fallback model with minimal thinking", async () => {
+    const facts = extractFacts(SNAPSHOT);
+    const bodies = [];
+    const http = {
+      post: async (_url, body) => {
+        bodies.push(body);
+        if (bodies.length === 1) return { data: { choices: [{ finish_reason: "length", message: { content: "" } }] } };
+        return { data: { model: body.model, choices: [{ message: { content: JSON.stringify({ summary: "A shop." }) } }] } };
+      },
+    };
+    const out = await explainRepo(facts, SNAPSHOT.readme, { apiKey: "k", http, model: "thinker:free", fallbackModel: "other:free" });
+    assert.deepEqual(bodies.map((b) => b.model), ["thinker:free", "other:free"]);
+    assert.equal(bodies[0].reasoning.effort, "minimal");
+    assert.equal(out.source, "ai");
+    assert.equal(out.model, "other:free");
+  });
+
   const facts = extractFacts(SNAPSHOT);
 
   test("without an API key it returns a facts-only guide", async () => {
@@ -367,7 +384,7 @@ describe("speed and limits", () => {
     let body;
     const http = { post: async (_u, b) => { body = b; return { data: { choices: [{ message: { content: JSON.stringify({ summary: "S." }) } }] } }; } };
     await explainRepo(facts, "", { apiKey: "k", http, deadline: Date.now() + 50000 });
-    assert.equal(body.reasoning.effort, "low");
+    assert.equal(body.reasoning.effort, "minimal");
     assert.ok(body.max_tokens >= 5000);
   });
 });

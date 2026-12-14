@@ -269,7 +269,14 @@ function buildFallbackGuide(facts) {
 async function explainRepo(
   facts,
   readme,
-  { apiKey = process.env.OPENROUTER_API_KEY, model = process.env.OPENROUTER_MODEL || "openrouter/free", http = axios, deadline = Date.now() + 50000 } = {}
+  {
+    apiKey = process.env.OPENROUTER_API_KEY,
+    model = process.env.OPENROUTER_MODEL || "openrouter/free",
+    // Second try uses a different model, so one model's bad day doesn't sink both attempts.
+    fallbackModel = process.env.OPENROUTER_FALLBACK_MODEL || "openrouter/free",
+    http = axios,
+    deadline = Date.now() + 50000,
+  } = {}
 ) {
   if (!apiKey) {
     return { guide: buildFallbackGuide(facts), source: "facts-only", warning: "AI explanation is off (OPENROUTER_API_KEY not set)." };
@@ -287,6 +294,7 @@ async function explainRepo(
   };
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const attemptModel = attempt === 1 ? model : fallbackModel;
     // Free models can be slow. Never start an attempt that can't finish before
     // the serverless time limit, otherwise the user gets no answer at all.
     const remaining = deadline - Date.now();
@@ -298,14 +306,14 @@ async function explainRepo(
       const { data } = await http.post(
         OPENROUTER_URL,
         {
-          model,
+          model: attemptModel,
           messages,
           temperature: 0.2,
-          // Reasoning ("thinking") models share this budget with the answer. One free
-          // model spent all of it thinking and replied with nothing, so keep thinking
-          // short and leave room for the JSON.
+          // Reasoning ("thinking") models share this budget with the answer. Free models
+          // have spent all of it thinking and replied with nothing (finish=length, 0 chars),
+          // so ask for the smallest thinking budget and leave room for the JSON.
           max_tokens: 5000,
-          reasoning: { effort: "low", exclude: true },
+          reasoning: { effort: "minimal", exclude: true },
           response_format: { type: "json_object" },
         },
         {
@@ -325,15 +333,15 @@ async function explainRepo(
       const reply = choice?.message?.content;
       const parsed = parseJsonObject(reply);
       const guide = validateGuide(parsed, facts, readme);
-      if (guide) return { guide, source: "ai", model: data?.model || model };
+      if (guide) return { guide, source: "ai", model: data?.model || attemptModel };
       // Visible in the server log so a bad reply can be diagnosed instead of guessed.
       console.warn(
-        `[repo-guide] AI reply rejected (attempt ${attempt}): model=${data?.model || model} finish=${choice?.finish_reason} ` +
+        `[repo-guide] AI reply rejected (attempt ${attempt}): model=${data?.model || attemptModel} finish=${choice?.finish_reason} ` +
           `chars=${String(reply || "").length} reason=${!reply ? (choice?.finish_reason === "length" ? "model used its whole token budget before answering" : "empty reply") : !parsed ? "not valid JSON" : "missing summary"} ` +
           `start=${JSON.stringify(String(reply || "").slice(0, 160))}`
       );
     } catch (error) {
-      console.warn(`[repo-guide] AI request failed (attempt ${attempt}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
+      console.warn(`[repo-guide] AI request failed (attempt ${attempt}, model=${attemptModel}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
       if (error.code === "ECONNABORTED" || error.code === "ERR_CANCELED") return slowFallback;
       // Rate limit, bad key or no credits: retrying only wastes another request.
       if ([401, 402, 403, 429].includes(error.response?.status)) {
