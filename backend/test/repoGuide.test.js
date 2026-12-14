@@ -7,6 +7,9 @@ const { extractFacts, parseEnvExample, parseRequirements, parsePyprojectDeps } =
 const { validateGuide, parseJsonObject, explainRepo, buildFallbackGuide } = require("../repoGuide/llm");
 const { generateRepoGuide } = require("../repoGuide");
 
+// Tests pick providers explicitly; a key in a local .env must not change them.
+delete process.env.GEMINI_API_KEY;
+
 // A small monorepo: React frontend + Express backend + Python worker.
 const SNAPSHOT = {
   owner: "octo",
@@ -172,6 +175,51 @@ describe("LLM output validation (anti-hallucination)", () => {
 });
 
 describe("explainRepo", () => {
+  test("tries Gemini (free tier) first, then OpenRouter when Gemini is rate limited", async () => {
+    const facts = extractFacts(SNAPSHOT);
+    const calls = [];
+    const http = {
+      post: async (url, body) => {
+        calls.push({ url, body });
+        if (url.includes("generativelanguage")) {
+          throw Object.assign(new Error("429"), { response: { status: 429, data: { error: { message: "quota" } } } });
+        }
+        return { data: { model: body.model, choices: [{ message: { content: JSON.stringify({ summary: "A shop." }) } }] } };
+      },
+    };
+    const out = await explainRepo(facts, SNAPSHOT.readme, { geminiApiKey: "g", geminiModel: "gemini-x", apiKey: "k", model: "or-model", http });
+    assert.equal(calls.length, 2);
+    assert.match(calls[0].url, /generativelanguage\.googleapis\.com\/v1beta\/openai\/chat\/completions$/);
+    assert.equal(calls[0].body.model, "gemini-x");
+    assert.equal(calls[0].body.reasoning, undefined, "OpenRouter-only fields are not sent to Gemini");
+    assert.equal(calls[0].body.response_format, undefined);
+    assert.equal(calls[1].body.model, "or-model");
+    assert.equal(out.source, "ai");
+  });
+
+  test("Gemini alone works without any OpenRouter key", async () => {
+    const facts = extractFacts(SNAPSHOT);
+    const http = { post: async (_u, body) => ({ data: { model: body.model, choices: [{ message: { content: "```json\n" + JSON.stringify({ summary: "A shop." }) + "\n```" } }] } }) };
+    const out = await explainRepo(facts, SNAPSHOT.readme, { geminiApiKey: "g", apiKey: "", http });
+    assert.equal(out.source, "ai");
+    assert.equal(out.model, "gemini-3.1-flash-lite");
+  });
+
+  test("a slow Gemini still leaves time for the backup", async () => {
+    const facts = extractFacts(SNAPSHOT);
+    const budgets = [];
+    const http = {
+      post: async (url, body, opts) => {
+        budgets.push(opts.timeout);
+        if (url.includes("generativelanguage")) throw Object.assign(new Error("canceled"), { code: "ERR_CANCELED" });
+        return { data: { choices: [{ message: { content: JSON.stringify({ summary: "A shop." }) } }] } };
+      },
+    };
+    const out = await explainRepo(facts, SNAPSHOT.readme, { geminiApiKey: "g", apiKey: "k", http, deadline: Date.now() + 48000 });
+    assert.ok(budgets[0] <= 25000, `first budget ${budgets[0]}`);
+    assert.equal(out.source, "ai");
+  });
+
   test("second attempt switches to the fallback model with minimal thinking", async () => {
     const facts = extractFacts(SNAPSHOT);
     const bodies = [];

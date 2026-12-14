@@ -51,14 +51,15 @@
   <h2>Repositories and profiles you look up</h2>
   <p>Only <strong>public</strong> GitHub data is read. A generated repo guide is saved for 24 hours so the next
     person who asks about the same commit gets it instantly. To write the AI explanation, the repository's public
-    README and file list are sent to an AI model through OpenRouter. No personal data about you is sent with it.</p>
+    README and file list are sent to an AI model through Google's Gemini API (free tier, where Google may use the
+    text to improve its products) or OpenRouter. Only public repository text is sent, never personal data about you.</p>
 
   <h2>Services that process data</h2>
   <ul>
     <li><strong>Netlify</strong> hosts the website and <strong>Vercel</strong> hosts the API (both keep standard server logs).</li>
     <li><strong>MongoDB Atlas</strong> stores the cache and the counters described above.</li>
     <li><strong>GitHub</strong> and <strong>Google</strong> handle sign-in.</li>
-    <li><strong>OpenRouter</strong> forwards public repository text to the AI model.</li>
+    <li><strong>Google Gemini API</strong> and <strong>OpenRouter</strong> receive public repository text to write the AI explanation.</li>
     <li>If visitor statistics are turned on, <strong>GoatCounter</strong> counts page views without cookies and
       without collecting personal data.</li>
   </ul>

@@ -266,10 +266,41 @@ function buildFallbackGuide(facts) {
  * Asks the model for a guide. Returns { guide, source: "ai" | "facts-only", model?, warning? }.
  * Never throws: any model problem falls back to the facts-only guide.
  */
+// Free, fast first choice: Google's Gemini API free tier, through its
+// OpenAI-compatible endpoint. OpenRouter's free models are the backup.
+const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+
+function planAttempts({ geminiApiKey, geminiModel, apiKey, model, fallbackModel }) {
+  const attempts = [];
+  if (geminiApiKey) attempts.push({ provider: "gemini", url: GEMINI_URL, key: geminiApiKey, model: geminiModel });
+  if (apiKey) {
+    attempts.push({ provider: "openrouter", url: OPENROUTER_URL, key: apiKey, model });
+    attempts.push({ provider: "openrouter", url: OPENROUTER_URL, key: apiKey, model: fallbackModel });
+  }
+  return attempts.slice(0, 2);
+}
+
+function requestBody(attempt, messages) {
+  const body = { model: attempt.model, messages, temperature: 0.2, max_tokens: 5000 };
+  if (attempt.provider === "gemini") {
+    // Gemini 3 models can't switch thinking off; "low" keeps it short.
+    body.reasoning_effort = "low";
+    return body;
+  }
+  // Reasoning ("thinking") models share max_tokens with the answer. Free models have
+  // spent all of it thinking and replied with nothing (finish=length, 0 chars), so ask
+  // for the smallest thinking budget and leave room for the JSON.
+  body.reasoning = { effort: "minimal", exclude: true };
+  body.response_format = { type: "json_object" };
+  return body;
+}
+
 async function explainRepo(
   facts,
   readme,
   {
+    geminiApiKey = process.env.GEMINI_API_KEY,
+    geminiModel = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite",
     apiKey = process.env.OPENROUTER_API_KEY,
     model = process.env.OPENROUTER_MODEL || "openrouter/free",
     // Second try uses a different model, so one model's bad day doesn't sink both attempts.
@@ -278,8 +309,9 @@ async function explainRepo(
     deadline = Date.now() + 50000,
   } = {}
 ) {
-  if (!apiKey) {
-    return { guide: buildFallbackGuide(facts), source: "facts-only", warning: "AI explanation is off (OPENROUTER_API_KEY not set)." };
+  const attempts = planAttempts({ geminiApiKey, geminiModel, apiKey, model, fallbackModel });
+  if (attempts.length === 0) {
+    return { guide: buildFallbackGuide(facts), source: "facts-only", warning: "AI explanation is off (no GEMINI_API_KEY or OPENROUTER_API_KEY set)." };
   }
 
   const messages = [
@@ -293,82 +325,84 @@ async function explainRepo(
     warning: "The AI took too long to answer, so only verified facts from the repo files are shown. Try again in a minute.",
   };
 
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const attemptModel = attempt === 1 ? model : fallbackModel;
+  let lastFailure = null;
+  for (let i = 0; i < attempts.length; i += 1) {
+    const attempt = attempts[i];
+    const n = i + 1;
+    const next = attempts[i + 1];
     // Free models can be slow. Never start an attempt that can't finish before
     // the serverless time limit, otherwise the user gets no answer at all.
     const remaining = deadline - Date.now();
     if (remaining < 12000) {
-      console.warn(`[repo-guide] skipping AI attempt ${attempt}: only ${remaining}ms left`);
+      console.warn(`[repo-guide] skipping AI attempt ${n}: only ${remaining}ms left`);
       return slowFallback;
     }
+    // Leave time for a second provider when there is one.
+    const budget = next && next.provider !== attempt.provider ? Math.min(25000, remaining - 14000) : Math.min(45000, remaining - 2000);
     try {
-      const { data } = await http.post(
-        OPENROUTER_URL,
-        {
-          model: attemptModel,
-          messages,
-          temperature: 0.2,
-          // Reasoning ("thinking") models share this budget with the answer. Free models
-          // have spent all of it thinking and replied with nothing (finish=length, 0 chars),
-          // so ask for the smallest thinking budget and leave room for the JSON.
-          max_tokens: 5000,
-          reasoning: { effort: "minimal", exclude: true },
-          response_format: { type: "json_object" },
+      const { data } = await http.post(attempt.url, requestBody(attempt, messages), {
+        headers: {
+          Authorization: `Bearer ${attempt.key}`,
+          "Content-Type": "application/json",
+          "X-Title": "RepoInsight",
         },
-        {
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            "X-Title": "RepoInsight",
-          },
-          // `timeout` alone only fires when the connection goes silent. OpenRouter sends
-          // small "processing" keep-alives while a model thinks, which reset it (a free
-          // model once took 306 s). The abort signal is a hard deadline.
-          timeout: Math.min(45000, remaining - 2000),
-          signal: AbortSignal.timeout(Math.min(45000, remaining - 2000)),
-        }
-      );
+        // `timeout` alone only fires when the connection goes silent. OpenRouter sends
+        // small "processing" keep-alives while a model thinks, which reset it (a free
+        // model once took 306 s). The abort signal is a hard deadline.
+        timeout: budget,
+        signal: AbortSignal.timeout(budget),
+      });
       const choice = data?.choices?.[0];
       const reply = choice?.message?.content;
       const parsed = parseJsonObject(reply);
       const guide = validateGuide(parsed, facts, readme);
-      if (guide) return { guide, source: "ai", model: data?.model || attemptModel };
+      if (guide) return { guide, source: "ai", model: data?.model || attempt.model };
+      lastFailure = "invalid";
       // Visible in the server log so a bad reply can be diagnosed instead of guessed.
       console.warn(
-        `[repo-guide] AI reply rejected (attempt ${attempt}): model=${data?.model || attemptModel} finish=${choice?.finish_reason} ` +
+        `[repo-guide] AI reply rejected (attempt ${n}, ${attempt.provider}): model=${data?.model || attempt.model} finish=${choice?.finish_reason} ` +
           `chars=${String(reply || "").length} reason=${!reply ? (choice?.finish_reason === "length" ? "model used its whole token budget before answering" : "empty reply") : !parsed ? "not valid JSON" : "missing summary"} ` +
           `start=${JSON.stringify(String(reply || "").slice(0, 160))}`
       );
     } catch (error) {
-      console.warn(`[repo-guide] AI request failed (attempt ${attempt}, model=${attemptModel}): HTTP ${error.response?.status || "-"} ${JSON.stringify(error.response?.data?.error?.message || error.message).slice(0, 200)}`);
-      if (error.code === "ECONNABORTED" || error.code === "ERR_CANCELED") return slowFallback;
-      // Rate limit, bad key or no credits: retrying only wastes another request.
-      if ([401, 402, 403, 429].includes(error.response?.status)) {
+      const status = error.response?.status;
+      const detail = error.response?.data?.error?.message || error.response?.data?.[0]?.error?.message || error.message;
+      console.warn(`[repo-guide] AI request failed (attempt ${n}, ${attempt.provider}, model=${attempt.model}): HTTP ${status || "-"} ${JSON.stringify(detail).slice(0, 200)}`);
+      const timedOut = error.code === "ECONNABORTED" || error.code === "ERR_CANCELED";
+      // Retrying the same provider after a timeout, rate limit, bad key or no credits only
+      // wastes time. A different provider is still worth a try.
+      const canSwitch = next && next.provider !== attempt.provider;
+      if (timedOut) {
+        if (canSwitch) { lastFailure = "slow"; continue; }
+        return slowFallback;
+      }
+      if ([401, 402, 403, 429].includes(status)) {
+        if (canSwitch) { lastFailure = status; continue; }
         return {
           guide: buildFallbackGuide(facts),
           source: "facts-only",
           warning:
-            error.response.status === 429
+            status === 429
               ? "The free AI limit was reached for now, so only verified facts from the repo files are shown. Try again later."
-              : `AI explanation unavailable right now (HTTP ${error.response.status}). Showing facts from the repo files.`,
+              : `AI explanation unavailable right now (HTTP ${status}). Showing facts from the repo files.`,
         };
       }
-      if (attempt === 2) {
-        const status = error.response?.status;
-        return {
-          guide: buildFallbackGuide(facts),
-          source: "facts-only",
-          warning: `AI explanation unavailable right now${status ? ` (HTTP ${status})` : ""}. Showing facts from the repo files.`,
-        };
-      }
+      lastFailure = status || "error";
     }
   }
 
+  if (lastFailure === "slow") return slowFallback;
+  if (lastFailure === "invalid") {
+    return {
+      guide: buildFallbackGuide(facts),
+      source: "facts-only",
+      warning: "The AI reply could not be verified against the repo files, so only verified facts are shown.",
+    };
+  }
   return {
     guide: buildFallbackGuide(facts),
     source: "facts-only",
-    warning: "The AI reply could not be verified against the repo files, so only verified facts are shown.",
+    warning: `AI explanation unavailable right now${typeof lastFailure === "number" ? ` (HTTP ${lastFailure})` : ""}. Showing facts from the repo files.`,
   };
 }
 
