@@ -1,0 +1,42 @@
+# Runs the Repo Guide eval (facts only, no AI, free) every Monday and on demand.
+# The 18 test repos are real and keep changing, so this catches two things:
+# a bug in our extraction, or a repo that changed and needs its expectation updated.
+# GitHub emails you when a scheduled run fails.
+name: Weekly eval
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC (08:47 IST)
+  workflow_dispatch: # "Run workflow" button on the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: Repo Guide eval (facts only)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Run eval
+        env:
+          # The built-in Actions token: read-only, public repos, higher GitHub rate limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run eval -- --facts-only --fail-on-miss
+      - name: Show results on the run page
+        if: always()
+        run: cat evals/results/facts-only.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: backend/evals/results/

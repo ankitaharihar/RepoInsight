@@ -5,6 +5,7 @@
 //   npm run eval                 full run (GitHub + AI). Uses ~1-2 OpenRouter requests per repo.
 //   npm run eval -- --facts-only  no AI: measures the fact extraction alone (free)
 //   npm run eval -- --only flask  run only repos whose name contains "flask"
+//   --fail-on-miss               exit with an error if any repo is not fully correct (used in CI)
 //
 // Writes evals/results/<mode>.json and evals/results/<mode>.md
 
@@ -20,6 +21,7 @@ const factsOnly = args.includes("--facts-only");
 const onlyIdx = args.indexOf("--only");
 const only = onlyIdx >= 0 ? String(args[onlyIdx + 1] || "").toLowerCase() : "";
 const mode = factsOnly ? "facts-only" : "full";
+const failOnMiss = args.includes("--fail-on-miss");
 
 if (!factsOnly && !process.env.OPENROUTER_API_KEY) {
   console.error("OPENROUTER_API_KEY is not set in backend/.env. Use --facts-only to run without AI.");
@@ -113,6 +115,10 @@ async function main() {
 
   console.log(`\n${lines.slice(4, lines.indexOf("## Per repo") - 1).join("\n")}`);
   console.log(`\nSaved: evals/results/${mode}.md`);
+  if (failOnMiss && (s.errors > 0 || s.passed < s.cases)) {
+    console.error(`\n${s.cases - s.passed} repo(s) not fully correct.`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((error) => {
