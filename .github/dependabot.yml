@@ -1,0 +1,47 @@
+# Dependabot opens pull requests to update dependencies. CI tests every one of
+# them, so a green ✅ means the update is safe to merge.
+# Security fixes are opened right away (enable "Dependabot security updates"
+# in Settings → Code security); everything else is batched once a week.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 3
+    groups:
+      # One PR for all small updates instead of one per package.
+      backend-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps(backend)"
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 3
+    groups:
+      frontend-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps(frontend)"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "deps(root)"
+
+  # Keeps actions/checkout, actions/setup-node etc. in the CI workflows current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "ci"
