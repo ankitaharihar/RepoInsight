@@ -8,6 +8,6 @@
     "dev:frontend": "npm run dev --prefix frontend"
   },
   "devDependencies": {
-    "concurrently": "^9.2.5"
+    "concurrently": "^10.1.0"
   }
 }
