@@ -66,16 +66,24 @@ const PRESENCE_ONLY = new Set(["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "uv.l
  * Accepts "owner/repo", "https://github.com/owner/repo", ".../repo.git",
  * ".../owner/repo/tree/main/src" and returns { owner, repo } or null.
  */
+// A real repo URL is far shorter than this. Longer input is rejected before
+// any parsing, so a huge query string can't keep the server busy.
+const MAX_REPO_INPUT_LENGTH = 300;
+
 function parseRepoInput(input) {
   const raw = String(input || "").trim();
-  if (!raw) return null;
+  if (!raw || raw.length > MAX_REPO_INPUT_LENGTH) return null;
 
-  const cleaned = raw
+  // Plain string operations (no backtracking regexes) on user input.
+  let cleaned = raw
     .replace(/^git@github\.com:/i, "")
     .replace(/^https?:\/\/(www\.)?github\.com\//i, "")
-    .replace(/^github\.com\//i, "")
-    .replace(/[?#].*$/, "")
-    .replace(/\/+$/, "");
+    .replace(/^github\.com\//i, "");
+  const cut = cleaned.search(/[?#]/);
+  if (cut !== -1) cleaned = cleaned.slice(0, cut);
+  let end = cleaned.length;
+  while (end > 0 && cleaned[end - 1] === "/") end -= 1;
+  cleaned = cleaned.slice(0, end);
 
   const [owner, repoPart] = cleaned.split("/");
   const repo = (repoPart || "").replace(/\.git$/i, "");

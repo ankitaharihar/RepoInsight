@@ -5,6 +5,7 @@ const OWNER_REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/
 /** Turns "https://github.com/owner/repo(.git)(/tree/...)" or "owner/repo" into "owner/repo", else "". */
 export function toOwnerRepo(value) {
   const raw = String(value || '').trim()
+  if (raw.length > 300) return ''
   const fromUrl = raw.match(/github\.com\/([^/\s?#]+)\/([^/\s?#]+)/i)
   const candidate = (fromUrl ? `${fromUrl[1]}/${fromUrl[2]}` : raw).replace(/\.git$/i, '')
   return OWNER_REPO.test(candidate) ? candidate : ''
