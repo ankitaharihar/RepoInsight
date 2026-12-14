@@ -189,6 +189,16 @@ On serverless hosts memory is not shared between requests, which is why the cach
 
 ---
 
+## Documentation
+
+| Doc | What's inside |
+|---|---|
+| [Architecture](docs/architecture.md) | How the pieces fit, the Repo Guide pipeline, why state lives in MongoDB |
+| [API](docs/API.md) | Routes, request and response examples, status codes |
+| [Evals](docs/evals.md) | How accuracy is measured on 18 real repos, results, scaling limits |
+| [Security](docs/security.md) | Threat model, what's protected, known risks and fixes planned |
+| [Troubleshooting](docs/troubleshooting.md) | Real problems we hit and how to fix them |
+
 ## Contributing
 
 Issues and pull requests are welcome. Before opening a PR, please run:
