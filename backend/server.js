@@ -9,6 +9,8 @@ const cors = require("cors");
 const cookieParser = require("cookie-parser");
 const nodemailer = require("nodemailer");
 const jwt = require("jsonwebtoken");
+const helmet = require("helmet");
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
 const { generateRepoGuide, RepoGuideError } = require("./repoGuide");
 const repoGuideStore = require("./repoGuide/store");
 
@@ -165,12 +167,40 @@ const getGitHubCallbackUrl = (req) => {
   return `${getBackendBaseUrl(req)}/auth/github/callback`;
 };
 
+// Vercel sits in front of the app, so the real visitor IP is in X-Forwarded-For.
+app.set("trust proxy", 1);
+
+// Safe default security headers. This server only returns JSON and redirects,
+// so the frontend (another origin) must still be allowed to read responses.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+
 app.use(
   cors({
     origin: FRONTEND_URL,
     credentials: true,
   })
 );
+
+// Per-IP rate limits. They stop one script from using up the shared GitHub and
+// AI limits for everyone. (In-memory per server instance: good enough for launch.)
+const tooManyRequests = (message) => (req, res) => res.status(429).json({ message });
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: tooManyRequests("Too many requests. Please wait a minute and try again."),
+});
+const repoGuideLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 12,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  handler: tooManyRequests("Too many repo guides in a minute. Please wait a moment and try again."),
+});
+app.use("/api", apiLimiter);
+app.use("/auth", apiLimiter);
+
 app.use(express.json());
 app.use(cookieParser());
 
@@ -280,11 +310,15 @@ const getBackendBaseUrl = (req) => {
   return `http://localhost:${PORT}`;
 };
 
-const redirectToFrontend = (res, query = {}) => {
+const redirectToFrontend = (res, query = {}, fragment = {}) => {
   const url = new URL(FRONTEND_URL);
   Object.entries(query).forEach(([key, value]) => {
     url.searchParams.set(key, value);
   });
+  // Secrets go in the #fragment: browsers never send it to servers, so it
+  // does not end up in access logs, analytics or the Referer header.
+  const hash = new URLSearchParams(fragment).toString();
+  if (hash) url.hash = hash;
 
   return res.redirect(url.toString());
 };
@@ -440,7 +474,7 @@ app.get("/auth/github/callback", async (req, res) => {
 
     const authToken = signAuthToken(user);
 
-    return redirectToFrontend(res, { login_success: "github", token: authToken });
+    return redirectToFrontend(res, { login_success: "github" }, { token: authToken });
   } catch (err) {
     console.error("GitHub auth callback error:", err);
     return redirectToFrontend(res, { login_error: "github_callback_failed" });
@@ -511,7 +545,7 @@ app.get("/auth/google/callback", async (req, res) => {
 
     const authToken = signAuthToken(user);
 
-    return redirectToFrontend(res, { login_success: "google", token: authToken });
+    return redirectToFrontend(res, { login_success: "google" }, { token: authToken });
   } catch (err) {
     console.error("Google auth callback error:", err);
     return redirectToFrontend(res, { login_error: "google_callback_failed" });
@@ -897,31 +931,52 @@ app.get("/api/github/:username/insights", async (req, res) => {
 
 // ---------------------------------------------------------------------------
 // Repo Guide: explains how to set up and use any public repository.
-// Login is required and each user gets a daily quota, because every new guide
-// costs GitHub API calls and an LLM request. Cached results don't use quota.
-// (This quota is also the future Free vs Pro boundary.)
+// Anyone can try the Repo Guide without logging in. Every new AI guide costs
+// GitHub API calls and an LLM request, so each visitor has a daily quota:
+// signed-in users get more. Facts previews and cached guides are free.
+// Visitors without login are counted by a salted hash of their IP (the IP
+// itself is never stored).
 // ---------------------------------------------------------------------------
 const REPO_GUIDE_DAILY_LIMIT = parseBoundedNumber(process.env.REPO_GUIDE_DAILY_LIMIT, 5, 1, 1000);
+const REPO_GUIDE_ANON_DAILY_LIMIT = parseBoundedNumber(process.env.REPO_GUIDE_ANON_DAILY_LIMIT, 2, 0, 1000);
 
-// Fast preview: same repo facts without the AI. Takes ~2s and uses no quota,
-// so the page can show real steps while the AI explanation is being written.
-app.get("/api/repo-guide", requireAuthUser, async (req, res) => {
-  const userId = req.authUser.id;
+const anonymousVisitorId = (req) =>
+  "anon:" +
+  crypto
+    .createHash("sha256")
+    .update(`${AUTH_TOKEN_SECRET}:${ipKeyGenerator(req.ip || "unknown")}`)
+    .digest("hex")
+    .slice(0, 32);
+
+app.get("/api/repo-guide", repoGuideLimiter, async (req, res) => {
+  const authUser = resolveAuthUser(req);
+  const signedIn = Boolean(authUser?.id);
+  const usageId = signedIn ? authUser.id : anonymousVisitorId(req);
+  const limit = signedIn ? REPO_GUIDE_DAILY_LIMIT : REPO_GUIDE_ANON_DAILY_LIMIT;
   const factsOnly = req.query.mode === "facts";
 
   try {
-    const used = await repoGuideStore.getUsage(userId);
-    if (!factsOnly && used >= REPO_GUIDE_DAILY_LIMIT) {
+    const used = await repoGuideStore.getUsage(usageId);
+    const usage = (count) => ({ used: count, limit, signedIn });
+
+    if (!factsOnly && used >= limit) {
+      // A guide someone already generated for this commit is still free.
+      const { result, cached } = await generateRepoGuide(req.query.repo, { githubClient, factsOnly: true });
+      if (cached) return res.json({ ...result, cached, preview: false, usage: usage(used) });
+
       return res.status(429).json({
-        message: `You have used all ${REPO_GUIDE_DAILY_LIMIT} AI Repo Guides for today. Come back tomorrow!`,
-        usage: { used, limit: REPO_GUIDE_DAILY_LIMIT },
+        message: signedIn
+          ? `You have used all ${limit} AI Repo Guides for today. Come back tomorrow!`
+          : `You have used the ${limit} free AI guides for today. Sign in with GitHub or Google to get ${REPO_GUIDE_DAILY_LIMIT} a day.`,
+        loginRequired: !signedIn,
+        usage: usage(used),
       });
     }
 
     const { result, cached } = await generateRepoGuide(req.query.repo, { githubClient, factsOnly });
     // Only a fresh AI explanation costs quota. Cached results and facts previews are free.
-    const nowUsed = !factsOnly && !cached && result.generatedBy === "ai" ? await repoGuideStore.addUsage(userId) : used;
-    return res.json({ ...result, cached, preview: factsOnly && !cached, usage: { used: nowUsed, limit: REPO_GUIDE_DAILY_LIMIT } });
+    const nowUsed = !factsOnly && !cached && result.generatedBy === "ai" ? await repoGuideStore.addUsage(usageId) : used;
+    return res.json({ ...result, cached, preview: factsOnly && !cached, usage: usage(nowUsed) });
   } catch (error) {
     if (error instanceof RepoGuideError) return res.status(error.status).json({ message: error.message });
     console.error("Repo guide error:", error);

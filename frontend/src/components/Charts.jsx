@@ -7,9 +7,10 @@ import {
   PolarGrid,
   PolarAngleAxis,
   Radar,
-  AreaChart,
-  Area,
+  BarChart,
+  Bar,
   XAxis,
+  YAxis,
   Tooltip
 } from "recharts";
 
@@ -48,7 +49,7 @@ export function LanguageChart({ languageData = [], repos = [], theme = "dark" })
           innerRadius={70}
           outerRadius={100}
           dataKey="value"
-          paddingAngle={5}
+          paddingAngle={data.length > 1 ? 5 : 0}
            style={{ filter: "drop-shadow(0 0 15px #6366f1)" }}
         >
           {data.map((entry, index) => (
@@ -76,7 +77,7 @@ function buildRadarData(repos, totalStars) {
 
   return [
     { subject: "Code", A: Math.min(100, repos.length * 5) },
-    { subject: "Collab", A: Math.min(100, totalForks * 5) },
+    { subject: "Forks", A: Math.min(100, totalForks * 5) },
     { subject: "Activity", A: percentOf(recentlyActive) },
     { subject: "Stars", A: Math.min(100, totalStars * 2) },
     { subject: "Docs", A: percentOf(described) }
@@ -107,38 +108,45 @@ export function RadarChartBox({ repos, theme = "dark" }) {
   );
 }
 
-// 🔥 ACTIVITY CHART (Glow)
-export function ActivityChart({ theme = "dark", data = [] }) {
-  const isLight = theme === "light";
-  const fallbackData = [
-    { name: "Apr", value: 40 },
-    { name: "May", value: 70 },
-    { name: "Jun", value: 20 },
-    { name: "Jul", value: 60 },
-    { name: "Aug", value: 50 },
-    { name: "Sep", value: 55 },
-    { name: "Oct", value: 52 },
-    { name: "Nov", value: 25 },
-    { name: "Dec", value: 40 },
-    { name: "Jan", value: 35 },
-    { name: "Feb", value: 30 },
-    { name: "Mar", value: 75 }
-  ];
+// Repos pushed per month over the last 12 months, computed from real push dates.
+function buildActivityData(repos = [], now = new Date()) {
+  const months = [];
+  for (let i = 11; i >= 0; i -= 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, name: d.toLocaleString("en", { month: "short" }), value: 0 });
+  }
+  const byKey = Object.fromEntries(months.map((m) => [m.key, m]));
+  repos.forEach((repo) => {
+    const d = new Date(repo.pushed_at || repo.updated_at);
+    if (Number.isNaN(d.getTime())) return;
+    const bucket = byKey[`${d.getFullYear()}-${d.getMonth()}`];
+    if (bucket) bucket.value += 1;
+  });
+  return months.map(({ name, value }) => ({ name, value }));
+}
 
-  const chartData = data.length > 0 ? data : fallbackData;
+// 🔥 ACTIVITY CHART: repos last pushed in each month
+export function ActivityChart({ theme = "dark", repos = [] }) {
+  const isLight = theme === "light";
+  const chartData = buildActivityData(repos);
+
+  if (chartData.every((m) => m.value === 0)) {
+    return <p className="no-insights">No repository was updated in the last 12 months.</p>;
+  }
 
   return (
     <ResponsiveContainer width="100%" height={260}>
-      <AreaChart data={chartData}>
+      <BarChart data={chartData}>
         <defs>
-          <linearGradient id="colorGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#a855f7" stopOpacity={0.8} />
-            <stop offset="100%" stopColor="#a855f7" stopOpacity={0} />
+          <linearGradient id="activityBar" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#ec4899" />
+            <stop offset="100%" stopColor="#a855f7" />
           </linearGradient>
         </defs>
-
-        <XAxis dataKey="name" stroke={isLight ? "#64748b" : "#94a3b8"} />
+        <XAxis dataKey="name" stroke={isLight ? "#64748b" : "#94a3b8"} interval={1} fontSize={12} />
+        <YAxis allowDecimals={false} width={28} stroke={isLight ? "#64748b" : "#94a3b8"} fontSize={12} />
         <Tooltip
+          formatter={(value) => [value, "repos updated"]}
           contentStyle={{
             backgroundColor: isLight ? "#ffffff" : "#0f172a",
             border: isLight ? "1px solid rgba(148,163,184,0.36)" : "1px solid rgba(255,255,255,0.12)",
@@ -146,136 +154,11 @@ export function ActivityChart({ theme = "dark", data = [] }) {
             color: isLight ? "#0f172a" : "#e2e8f0"
           }}
           labelStyle={{ color: isLight ? "#334155" : "#cbd5e1" }}
-          cursor={{ stroke: isLight ? "rgba(15,23,42,0.16)" : "rgba(255,255,255,0.25)" }}
+          cursor={{ fill: isLight ? "rgba(15,23,42,0.05)" : "rgba(255,255,255,0.06)" }}
         />
-
-        <Area
-          type="monotone"
-          dataKey="value"
-          stroke="#a855f7"
-          strokeWidth={4}
-          fill="url(#colorGradient)"
-          style={{ filter: "drop-shadow(0 0 4px rgba(168, 85, 247, 0.6))" }}
-        />
-      </AreaChart>
+        <Bar dataKey="value" fill="url(#activityBar)" radius={[6, 6, 0, 0]} />
+      </BarChart>
     </ResponsiveContainer>
-  );
-}
-
-// 🎓 DEVELOPER SCORE CALCULATOR
-function calculateDeveloperScore(userData, repos = []) {
-  let score = 0;
-  const breakdown = {};
-
-  // 1. Followers Score (0-20 points)
-  const followers = userData?.followers || 0;
-  const followersScore = Math.min(20, Math.floor(followers / 5));
-  breakdown.followers = { score: followersScore, label: "Followers", value: followers, max: 20 };
-  score += followersScore;
-
-  // 2. Public Repos Score (0-20 points)
-  const publicRepos = userData?.public_repos || 0;
-  const reposScore = Math.min(20, Math.floor(publicRepos / 2));
-  breakdown.repos = { score: reposScore, label: "Public Repos", value: publicRepos, max: 20 };
-  score += reposScore;
-
-  // 3. Total Stars Score (0-20 points)
-  const totalStars = repos.reduce((acc, r) => acc + (r.stargazers_count || 0), 0);
-  const starsScore = Math.min(20, Math.floor(totalStars / 10));
-  breakdown.stars = { score: starsScore, label: "Total Stars", value: totalStars, max: 20 };
-  score += starsScore;
-
-  // 4. Languages Diversity (0-15 points)
-  const languages = new Set(repos.map((r) => r.language).filter(Boolean));
-  const languageScore = Math.min(15, languages.size * 2);
-  breakdown.languages = { score: languageScore, label: "Languages", value: languages.size, max: 15 };
-  score += languageScore;
-
-  // 5. Collaboration Score - Total Forks (0-15 points)
-  const totalForks = repos.reduce((acc, r) => acc + (r.forks_count || 0), 0);
-  const forksScore = Math.min(15, Math.floor(totalForks / 5));
-  breakdown.forks = { score: forksScore, label: "Collaboration", value: totalForks, max: 15 };
-  score += forksScore;
-
-  // 6. Gists Score (0-10 points)
-  const gists = userData?.public_gists || 0;
-  const gistsScore = Math.min(10, Math.floor(gists / 2));
-  breakdown.gists = { score: gistsScore, label: "Public Gists", value: gists, max: 10 };
-  score += gistsScore;
-
-  return { score: Math.round(score), breakdown, maxScore: 100 };
-}
-
-// 🎯 DEVELOPER SCORE CARD COMPONENT (COMPACT)
-export function DeveloperScoreCard({ userData, repos = [], theme = "dark" }) {
-  const isLight = theme === "light";
-  const { score, maxScore } = calculateDeveloperScore(userData, repos);
-  const percentage = (score / maxScore) * 100;
-
-  const getScoreLabel = (pct) => {
-    if (pct >= 80) return "Excellent Developer";
-    if (pct >= 60) return "Strong Developer";
-    if (pct >= 40) return "Growing Developer";
-    return "Emerging Developer";
-  };
-
-  const scoreLabel = getScoreLabel(percentage);
-
-  return (
-    <div className={`developer-score-card-compact ${isLight ? 'light' : 'dark'}`}>
-      <div className="score-compact-content">
-        <div className="score-circle-compact">
-          <svg viewBox="0 0 140 140" style={{ width: "100%", height: "100%" }}>
-            <defs>
-              <linearGradient id="scoreGradientCompact" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#a855f7" stopOpacity="1" />
-                <stop offset="100%" stopColor="#ec4899" stopOpacity="0.8" />
-              </linearGradient>
-            </defs>
-            <circle
-              cx="70"
-              cy="70"
-              r="60"
-              fill="none"
-              stroke={isLight ? "#e2e8f0" : "#1e293b"}
-              strokeWidth="6"
-            />
-            <circle
-              cx="70"
-              cy="70"
-              r="60"
-              fill="none"
-              stroke="url(#scoreGradientCompact)"
-              strokeWidth="6"
-              strokeDasharray={`${(percentage / 100) * 376.99} 376.99`}
-              strokeLinecap="round"
-              style={{
-                filter: `drop-shadow(0 0 10px rgba(168, 85, 247, 0.5))`,
-                transform: "rotate(-90deg)",
-                transformOrigin: "70px 70px",
-              }}
-            />
-            <text
-              x="70"
-              y="70"
-              textAnchor="middle"
-              dy="0.3em"
-              fontSize="32"
-              fontWeight="bold"
-              fill="#a855f7"
-              style={{ pointerEvents: "none" }}
-            >
-              {score}
-            </text>
-          </svg>
-        </div>
-
-        <div className="score-info-compact">
-          <p className="score-label-compact">{scoreLabel}</p>
-          <p className="score-subtitle-compact">Out of 100</p>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -327,56 +210,55 @@ export function ProfileCard({ userData = {}, theme = "dark" }) {
   );
 }
 
+// Rule-based, honest insights: only facts that come from the repo list.
+function buildInsights(repos = [], now = Date.now()) {
+  const insights = [];
+
+  // Languages, most used first
+  const langCount = {};
+  repos.forEach((r) => {
+    if (r.language) langCount[r.language] = (langCount[r.language] || 0) + 1;
+  });
+  const langs = Object.keys(langCount).sort((a, b) => langCount[b] - langCount[a]);
+  if (langs.length > 0) {
+    const top = langs.slice(0, 3).join(", ");
+    const rest = langs.length - 3;
+    insights.push(rest > 0 ? `Works mostly with ${top}, plus ${rest} more language${rest > 1 ? "s" : ""}.` : `Works with ${top}.`);
+  }
+
+  // Recent activity
+  const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+  const recent = repos.filter((r) => new Date(r.pushed_at || r.updated_at).getTime() > thirtyDaysAgo).length;
+  if (recent > 0) {
+    insights.push(`Pushed code to ${recent} repositor${recent > 1 ? "ies" : "y"} in the last 30 days.`);
+  }
+
+  // Documentation: repos without a description are hard for recruiters to judge
+  const own = repos.filter((r) => !r.fork);
+  const undescribed = own.filter((r) => !(r.description || "").trim()).length;
+  if (own.length > 0 && undescribed > 0) {
+    insights.push(`${undescribed} of ${own.length} own repositor${own.length > 1 ? "ies have" : "y has"} no description yet.`);
+  }
+
+  // Community: only state numbers, never inflate them
+  const totalStars = repos.reduce((sum, r) => sum + (r.stargazers_count || 0), 0);
+  if (totalStars >= 100) {
+    insights.push(`Projects have ${totalStars.toLocaleString()} stars in total.`);
+  }
+  const totalForks = repos.reduce((sum, r) => sum + (r.forks_count || 0), 0);
+  if (totalForks >= 50) {
+    insights.push(`Projects have been forked ${totalForks.toLocaleString()} times.`);
+  }
+
+  return insights.slice(0, 4);
+}
+
 // 📋 PROFILE INSIGHTS COMPONENT (rule-based, computed from repository data)
-export function ProfileInsights({ userData = {}, repos = [], theme = "dark" }) {
+export function ProfileInsights({ repos = [], theme = "dark" }) {
   const isLight = theme === "light";
 
-  const generateInsights = () => {
-    const insights = [];
-    
-    // Language insights
-    const languages = new Set(repos.map((r) => r.language).filter(Boolean));
-    if (languages.size > 0) {
-      const topLangs = Array.from(languages).slice(0, 3).join(", ");
-      insights.push(`Works with ${topLangs} and ${languages.size > 3 ? `${languages.size - 3} more languages` : 'more'}.`);
-    }
 
-    // Activity insights
-    const recentRepos = repos.filter((r) => {
-      const updated = new Date(r.updated_at);
-      const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      return updated > thirtyDaysAgo;
-    });
-    
-    if (recentRepos.length > 0) {
-      insights.push(`Maintained ${recentRepos.length} repositories in the last month.`);
-    }
-
-    // Stars & Community insight
-    const totalStars = repos.reduce((sum, r) => sum + (r.stargazers_count || 0), 0);
-    if (totalStars > 100) {
-      insights.push(`Projects have received ${totalStars.toLocaleString()} stars, showing strong community recognition.`);
-    } else if (totalStars > 0) {
-      insights.push(`Actively building projects with community engagement.`);
-    }
-
-    // Collaboration insight
-    const totalForks = repos.reduce((sum, r) => sum + (r.forks_count || 0), 0);
-    if (totalForks > 50) {
-      insights.push(`High collaboration level with ${totalForks} forks across projects.`);
-    }
-
-    // Followers insight
-    if (userData?.followers > 1000) {
-      insights.push(`Established developer with ${userData.followers.toLocaleString()} followers.`);
-    } else if (userData?.followers > 100) {
-      insights.push(`Growing presence in the developer community.`);
-    }
-
-    return insights.slice(0, 4);
-  };
-
-  const insights = generateInsights();
+  const insights = buildInsights(repos);
 
   return (
     <div className={`ai-insights ${isLight ? 'light' : 'dark'}`}>
@@ -408,11 +290,7 @@ export default function Charts({ userData, repos = [], theme = "dark" }) {
   return (
     <section className="charts-section">
       <ProfileCard userData={userData} theme={theme} />
-      <ProfileInsights userData={userData} repos={repos} theme={theme} />
-
-      <div className="score-container">
-        <DeveloperScoreCard userData={userData} repos={repos} theme={theme} />
-      </div>
+      <ProfileInsights repos={repos} theme={theme} />
 
       <div className="charts-grid">
         <div className="chart-card">
@@ -421,13 +299,13 @@ export default function Charts({ userData, repos = [], theme = "dark" }) {
         </div>
 
         <div className="chart-card">
-          <h3>Skill Radar</h3>
+          <h3>Repo Signals</h3>
           <RadarChartBox repos={repos} theme={theme} />
         </div>
 
         <div className="chart-card">
-          <h3>Activity Trend</h3>
-          <ActivityChart theme={theme} data={userData?.activityData || []} />
+          <h3>Repos updated per month</h3>
+          <ActivityChart theme={theme} repos={repos} />
         </div>
       </div>
     </section>

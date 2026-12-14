@@ -29,7 +29,10 @@ RepoInsight only reads **public** GitHub data. It never asks for access to priva
 - Repo Guide reads `.env` / `.env.example` files from the repos it analyses, but keeps only variable **names**. Values are dropped right away and are never cached, logged or sent to the AI (unit-tested).
 
 ### Abuse and cost
-- **Daily AI quota per user** (`REPO_GUIDE_DAILY_LIMIT`, default 5), stored in MongoDB so it holds on serverless.
+- **Daily AI quota**: 5 per signed-in user (`REPO_GUIDE_DAILY_LIMIT`) and 2 per visitor without login (`REPO_GUIDE_ANON_DAILY_LIMIT`), stored in MongoDB so it holds on serverless. Visitors without login are counted by a salted SHA-256 hash of their IP; the IP itself is never stored.
+- **Per-IP rate limits** (`express-rate-limit`): 60 requests a minute on `/api` and `/auth`, 12 a minute on the Repo Guide. They are in memory per server instance, so they slow down scripts rather than give an exact global limit.
+- **Security headers** with `helmet` (nosniff, HSTS, frame protection and more).
+- **Login token in the URL fragment**: after OAuth the JWT is sent as `#token=…`, which browsers never send to servers, so it does not land in access logs or the Referer header. The frontend removes it from the address bar right away.
 - **24-hour cache per commit**, so repeated requests for a popular repo cost one AI call per day.
 - **Hard deadlines** on AI requests (`AbortSignal.timeout`), so a slow model can't tie up the server.
 - **CORS** only allows the configured `FRONTEND_URL`.
@@ -47,11 +50,9 @@ Being honest about what is not done yet:
 
 | Risk | Impact | Plan |
 |---|---|---|
-| **JWT is passed to the frontend in the URL** (`?token=…`) after login | The token can end up in browser history or server logs | Return a short-lived one-time code instead, or put the token in the URL fragment (`#token=`), which is never sent to servers |
 | **JWT is stored in `localStorage`** | Any XSS bug could read it | Move to an `httpOnly`, `Secure`, `SameSite` cookie |
 | **Logout doesn't revoke the JWT** | A copied token keeps working until it expires (7 days) | Shorter expiry plus a token version per user in MongoDB |
-| **No rate limit on the public profile routes** | Someone could script requests and use up the shared GitHub quota | Add `express-rate-limit` per IP |
-| **No security headers** | Missing defaults like `X-Content-Type-Options` | Add `helmet` |
+| **Rate limits are per server instance** | On serverless, each warm instance counts separately, so a determined script gets more than the limit | Move the counters to MongoDB or Upstash Redis if abuse shows up |
 | **Prompt injection through a README** | A repo could try to steer the AI's summary text | Commands, variables and folders are validated; the summary text is not. It is shown as plain text, and the README sent to the AI is cut to an excerpt |
 
 ## Incidents and lessons

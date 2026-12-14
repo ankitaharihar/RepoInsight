@@ -53,6 +53,17 @@ describe("parseRepoInput", () => {
     }
   });
 
+  test("handles hostile long input fast (no regex backtracking)", () => {
+    for (const evil of ["#".repeat(50000), "/".repeat(50000), "a/" + "/".repeat(50000) + "x", "octo/shop" + "/".repeat(200)]) {
+      const started = Date.now();
+      parseRepoInput(evil);
+      assert.ok(Date.now() - started < 50, `took too long for ${evil.slice(0, 12)}…`);
+    }
+    assert.equal(parseRepoInput("#".repeat(50000)), null);
+    assert.deepEqual(parseRepoInput("https://github.com/octo/shop" + "/".repeat(20)), { owner: "octo", repo: "shop" });
+    assert.deepEqual(parseRepoInput("octo/shop#" + "#".repeat(100)), { owner: "octo", repo: "shop" });
+  });
+
   test("rejects junk and path tricks", () => {
     for (const input of ["", "octo", "https://gitlab.com", "../../etc/passwd", "octo/sh op", "a/b/../../x"]) {
       const parsed = parseRepoInput(input);
