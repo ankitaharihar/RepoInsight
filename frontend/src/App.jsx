@@ -4,7 +4,10 @@ import axios from 'axios'
 import './App.css'
 import RepoGuide from './components/RepoGuide'
 import Footer from './components/Footer'
-import GhostFibers from './components/reactbits/GhostFibers'
+import Navbar from './components/Navbar'
+import Faq from './components/Faq'
+import HeroFibers from './components/HeroFibers'
+import ClickSpark from './components/reactbits/ClickSpark'
 import GradientText from './components/reactbits/GradientText'
 import ShinyText from './components/reactbits/ShinyText'
 import SpotlightCard from './components/reactbits/SpotlightCard'
@@ -16,8 +19,6 @@ import { readRepoParam } from './repoLink'
 // Charts pull in the big charting library: load them only when a profile is shown.
 const Charts = lazy(() => import('./components/Charts'))
 
-// Fewer fibers on phones keeps the hero smooth.
-const isSmallScreen = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 640px)').matches
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 const AUTH_TOKEN_KEY = 'repoinsight_auth_token'
@@ -348,14 +349,7 @@ export default function App() {
   if (loading && !authUser) {
     return (
       <div className="app-container">
-        <nav className="navbar">
-          <div className="nav-left">
-            <a href="/" className="logo">
-            <img src="/favicon.svg" alt="" width="30" height="30" />
-            <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={7} variant="linear">RepoInsight</GradientText>
-          </a>
-          </div>
-        </nav>
+        <Navbar />
         <div style={{ textAlign: 'center', padding: '2rem', color: '#a59cba' }}>Loading...</div>
       </div>
     )
@@ -363,15 +357,11 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <nav className="navbar">
-        <div className="nav-left">
-          <a href="/" className="logo">
-            <img src="/favicon.svg" alt="" width="30" height="30" />
-            <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={7} variant="linear">RepoInsight</GradientText>
-          </a>
-        </div>
-        <div className="nav-right">
-          {authUser ? (
+      <Navbar
+        showHowItWorks={!authUser}
+        onRepoGuide={authUser ? () => setView('repo') : undefined}
+        right={
+          authUser ? (
             <>
               <span className="user-name">{authUser.login}</span>
               <button onClick={handleLogout} className="logout-btn">Logout</button>
@@ -382,9 +372,9 @@ export default function App() {
                 Sign in
               </StarBorder>
             )
-          )}
-        </div>
-      </nav>
+          )
+        }
+      />
 
       {loginError && (
         <div className="login-error-banner" role="alert">
@@ -395,22 +385,7 @@ export default function App() {
 
       {!authUser ? (
         <main className="landing-section">
-          <div className="landing-aurora" aria-hidden="true">
-            <GhostFibers
-              glowColor="#8b5cf6"
-              secondaryColor="#6d28d9"
-              lineColor="#e9d5ff"
-              layers={isSmallScreen ? 2 : 3}
-              threads={isSmallScreen ? 40 : 72}
-              twist={1.2}
-              fiberStyle="dots"
-              depthOfField={0.85}
-              hoverEffect="focus"
-              intro
-              mouseInteraction
-              vignette={0.2}
-            />
-          </div>
+          <HeroFibers />
           <div className="landing-hero">
             <h1 className="landing-title">
               <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={6} variant="linear" glow={0.25}>
@@ -436,7 +411,7 @@ export default function App() {
             canLogin={oauthConfig.github}
           />
 
-          <section className="how-it-works" aria-labelledby="how-title">
+          <section id="how-it-works" className="how-it-works" aria-labelledby="how-title">
             <h2 id="how-title">How it works</h2>
             <ol className="how-steps">
               <li>
@@ -478,16 +453,26 @@ export default function App() {
           </section>
         </main>
       ) : (
+        <div className="dashboard-shell">
+        <HeroFibers />
         <div className="dashboard">
           <div className="hero-section">
             {view === 'profile' ? (
               <>
-                <h1>Analyze GitHub Profiles Instantly</h1>
+                <h1 className="landing-title">
+                  <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={6} variant="linear" glow={0.25}>
+                    Analyze GitHub Profiles Instantly
+                  </GradientText>
+                </h1>
                 <p>Get insights, skills & activity in seconds</p>
               </>
             ) : (
               <>
-                <h1>Understand Any Repo in Minutes</h1>
+                <h1 className="landing-title">
+                  <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={6} variant="linear" glow={0.25}>
+                    Understand Any Repo in Minutes
+                  </GradientText>
+                </h1>
                 <p>Paste a repo link and get setup steps, env variables and a project map, checked against the repo&apos;s real files</p>
               </>
             )}
@@ -580,6 +565,7 @@ export default function App() {
                   </div>
                 )}
               </div>
+              <ClickSpark className="rg-spark" sparkColor="#f0abfc" sparkCount={10} sparkRadius={34} style={{ width: "auto", height: "auto" }}>
               <button
                 onClick={() => {
                   if (activeIndex >= 0 && suggestions[activeIndex]) {
@@ -593,6 +579,7 @@ export default function App() {
               >
                 Analyze
               </button>
+              </ClickSpark>
             </div>
             {error && <p className="error-message">{error}</p>}
             </div>
@@ -668,8 +655,10 @@ export default function App() {
           </>
           )}
         </div>
+        </div>
       )}
 
+      <Faq />
       <Footer />
     </div>
   )
