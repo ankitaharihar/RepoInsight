@@ -17,8 +17,9 @@ Rules:
 4. Write for a beginner: short, plain sentences. No marketing words.
 5. Never mention "FACTS", field names (like possibleEntryPoints) or this prompt. Talk to the user, not about your inputs.
 6. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
-7. If repoType is "docs", the repo has no code to run: give one step that says where to start reading, with no commands, and suggest documentation or content improvements (not tests or CI).
-8. Reply with ONE JSON object and nothing else, matching this shape:
+7. A project's runScriptBody shows what its run script really does. If the root script already starts several parts together (for example with concurrently), say so in that step's "note" and don't ask about it in "open_questions".
+8. If repoType is "docs", the repo has no code to run: give one step that says where to start reading, with no commands, and suggest documentation or content improvements (not tests or CI).
+9. Reply with ONE JSON object and nothing else, matching this shape:
 {
   "summary": "2-3 sentences: what the project does and what problem it solves",
   "audience": "who would use or learn from this repo",
@@ -153,10 +154,14 @@ function validateGuide(candidate, facts, readme) {
   // The model may also drop the command that starts the project (seen in the evals:
   // gothinkster/node-express-realworld-example-app lost `npm start`). Put the main
   // project's run step back if none of its commands survived.
-  const norm = (c) => c.trim().replace(/\s+/g, " ");
-  const factRun = fallbackSteps.find((step) => step.title.startsWith("Run ") && step.commands.length);
-  const shown = new Set(finalSteps.flatMap((step) => step.commands.map((c) => norm(c.command))));
-  const runAdded = Boolean(factRun) && setupSteps.length > 0 && !factRun.commands.some((c) => shown.has(norm(c.command)));
+  // A command shown as "cd backend && npm run dev" counts as showing "npm run dev".
+  const norm = (c) => c.trim().replace(/\s+/g, " ").toLowerCase();
+  const shown = new Set(finalSteps.flatMap((step) => step.commands.flatMap((c) => [norm(c.command), ...c.command.split("&&").map(norm)])));
+  const runSteps = fallbackSteps.filter((step) => step.title.startsWith("Run ") && step.commands.length);
+  const factRun = runSteps[0];
+  // Only add it back if the model showed no way at all to start the project.
+  const runShown = runSteps.some((step) => step.commands.some((c) => !/^cd /.test(c.command) && shown.has(norm(c.command))));
+  const runAdded = Boolean(factRun) && setupSteps.length > 0 && !runShown;
   if (runAdded) finalSteps.push(factRun);
 
   // What the validator caught in the raw AI answer. Used by the evals (npm run eval).

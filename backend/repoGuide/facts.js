@@ -168,6 +168,9 @@ function extractNodeProject(path, content, pathSet) {
     packageManager: pm,
     frameworks: detectFrameworks(deps, NODE_FRAMEWORKS),
     scripts: Object.keys(scripts).slice(0, 15),
+    // What the run script actually does, so the AI can explain it (e.g. that the root
+    // `dev` script already starts backend and frontend together with concurrently).
+    runScriptBody: runScript ? String(scripts[runScript]).slice(0, 200) : null,
     nodeVersion: pkg.engines?.node || null,
     workspaces: Array.isArray(pkg.workspaces) ? pkg.workspaces : Array.isArray(pkg.workspaces?.packages) ? pkg.workspaces.packages : [],
     commands: commands.map((c) => ({ ...c, cd: cdPrefix(dir) })),
@@ -487,6 +490,16 @@ function isCommandGrounded(command, grounded) {
   const c = normalizeCommand(command);
   if (!c) return false;
   if (grounded.fromFacts.has(c)) return true;
+  // "cd backend && npm run dev" is verified when each part is.
+  const parts = c.split(/\s*&&\s*/);
+  if (parts.length > 1 && parts.length <= 4 && parts.every((part) => isCommandGrounded(part, grounded))) return true;
+  // "npm install --prefix backend" is the same as "cd backend" + "npm install".
+  const prefixed = c.match(/^(npm|pnpm|yarn) (.+?) --prefix (\S+)$/);
+  if (prefixed) {
+    const [, pm, rest, dir] = prefixed;
+    const cdDir = `cd ${dir.replace(/^\.\//, "").replace(/\/+$/, "")}`;
+    if (grounded.fromFacts.has(cdDir) && grounded.fromFacts.has(`${pm} ${rest}`)) return true;
+  }
   // Standard, harmless setup steps are always allowed:
   //   copying an env example file, activating a virtualenv.
   if (/^(cp|copy)\s+\S*\.env\S*\s+\S*\.env$/.test(c)) return true;
