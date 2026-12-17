@@ -1,4 +1,4 @@
-import DotWordmark from './DotWordmark'
+import TechText from './reactbits/TechText'
 
 const REPO_URL = 'https://github.com/ankitaharihar/RepoInsight'
 const ISSUES_URL = `${REPO_URL}/issues/new`
@@ -74,7 +74,24 @@ export default function Footer() {
         </nav>
       </div>
 
-      <DotWordmark text="RepoInsight" />
+      <div className="footer-wordmark">
+        <TechText
+          text="RepoInsight"
+          fontFamily="Inter, system-ui, sans-serif"
+          fontWeight={800}
+          fontSize={200}
+          color="#b79cff"
+          accentColor="#e879f9"
+          reveal="letter"
+          dashLength={4}
+          dashGap={2}
+          specks={15}
+          intro="assemble"
+          introDuration={2}
+          clickKick
+          guides={false}
+        />
+      </div>
     </footer>
   )
 }

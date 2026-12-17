@@ -5,3 +5,7 @@ JS + CSS variants. License: MIT + Commons Clause (free to use in this app; not t
 
 Used: Aurora (hero background), GradientText (hero heading), ShinyText ("Free to try"), SpotlightCard ("How it works"),
 ClickSpark ("Explain repo" button), StarBorder (navbar "Sign in"). All of them respect `prefers-reduced-motion`.
+
+Also used: ContextMeter (daily AI guide meter, loaded lazily), TechText (footer wordmark), GhostFibers (hero
+background, replaced Aurora). One local change: ContextMeter gets a `unit` prop (default "tokens") so it can say
+"guides"; everything else is upstream as-is.

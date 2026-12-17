@@ -1724,3 +1724,11 @@
 @media (max-width: 720px) { .dot-wordmark { height: 26vw; } }
 .site-footer .footer-columns { gap: 2rem 3.5rem; }
 @media (max-width: 720px) { .site-footer .footer-columns { gap: 1.75rem 2.5rem; } .dot-wordmark { height: 19vw; } }
+
+/* GhostFibers hero background (replaces Aurora) */
+.landing-aurora { opacity: 0.95; height: 560px; }
+/* ContextMeter row under the guide header */
+.rg-meter { display: flex; justify-content: flex-start; margin: 0.25rem 0 0.5rem; }
+/* TechText footer wordmark */
+.footer-wordmark { height: clamp(120px, 17vw, 230px); padding: 0 1rem 0.5rem; color: #b79cff; }
+.dot-wordmark { display: none; }
