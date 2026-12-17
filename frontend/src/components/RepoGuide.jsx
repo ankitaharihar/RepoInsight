@@ -241,7 +241,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
           {data.warning && <p className="rg-warning">ℹ️ {data.warning}</p>}
           {needsLogin && onLogin && canLogin && (
             <p className="rg-login-cta">
-              <button type="button" className="btn-primary" onClick={onLogin}>Sign in with GitHub for 5 a day</button>
+              <button type="button" className="btn-primary" onClick={onLogin}>Sign in for 5 a day</button>
             </p>
           )}
 

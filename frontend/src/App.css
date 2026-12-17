@@ -1834,3 +1834,5 @@ html { scroll-behavior: smooth; scroll-padding-top: 84px; }
 .dashboard-shell { position: relative; overflow: hidden; margin-top: -68px; padding-top: 68px; }
 .dashboard-shell .hero-section { margin-top: 56px; }
 .hero-section h1.landing-title { background: none; -webkit-text-fill-color: initial; }
+.signin-hint { margin: 0.9rem 0 0 !important; font-size: 0.88rem; color: #a59cba !important; }
+.signin-hint strong { color: #e9d5ff; font-weight: 600; }
