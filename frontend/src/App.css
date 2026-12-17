@@ -1633,3 +1633,25 @@
 .rg-clear:hover { color: #e2e8f0; }
 .logo { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; }
 .logo img { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; }
+
+/* ===================== React Bits animations ===================== */
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.landing-section { position: relative; overflow: hidden; }
+.landing-aurora { position: absolute; top: 0; left: 0; right: 0; height: 520px; z-index: 0; pointer-events: none; opacity: 0.6;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+.landing-title {
+  text-wrap: balance;
+  text-shadow: 0 2px 24px rgba(2, 6, 23, 0.55);
+  font-size: 44px; line-height: 1.15; font-weight: 700; letter-spacing: -1.2px;
+  color: #f8fafc; margin: 0 0 14px; gap: 0 0.28em;
+}
+.how-steps li { display: block; background: none; border: none; padding: 0; }
+.how-card { height: 100%; padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: 0.4rem; border-radius: 12px; }
+.how-card strong { color: #f1f5f9; }
+.how-card span { color: #94a3b8; font-size: 0.92rem; line-height: 1.55; }
+.rg-spark { flex-shrink: 0; }
+@media (max-width: 520px) {
+  .landing-title { font-size: 30px; letter-spacing: -0.6px; }
+  .search-box > .rg-spark, .search-box-landing > .rg-spark { width: 100% !important; }
+  .rg-spark > .btn-primary { width: 100%; }
+}

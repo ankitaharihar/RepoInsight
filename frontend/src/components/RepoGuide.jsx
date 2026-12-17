@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { shareUrlFor, toOwnerRepo, writeRepoParam } from "../repoLink";
+import ClickSpark from "./reactbits/ClickSpark";
 import { addRecentRepo, clearRecentRepos, loadRecentRepos } from "../recentRepos";
 
 // Paste a GitHub repo URL -> get a step-by-step guide that is checked
@@ -122,9 +123,11 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
                 }}
               />
             </div>
-            <button className="btn-primary" onClick={() => runGuide()} disabled={loading}>
-              {loading ? "Reading repo…" : "Explain repo"}
-            </button>
+            <ClickSpark className="rg-spark" sparkColor="#f0abfc" sparkCount={10} sparkRadius={34} style={{ width: "auto", height: "auto" }}>
+              <button className="btn-primary" onClick={() => runGuide()} disabled={loading}>
+                {loading ? "Reading repo…" : "Explain repo"}
+              </button>
+            </ClickSpark>
           </div>
           {error && <p className="error-message">{error}</p>}
           {loading && <p className="rg-muted">Reading the config files and README…</p>}

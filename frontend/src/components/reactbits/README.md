@@ -1,0 +1,7 @@
+# React Bits components
+
+Copied unchanged from [React Bits](https://github.com/DavidHDev/react-bits) (commit 19594c3, December 2026),
+JS + CSS variants. License: MIT + Commons Clause (free to use in this app; not to be resold as a component library).
+
+Used: Aurora (hero background), GradientText (hero heading), ShinyText ("Free to try"), SpotlightCard ("How it works"),
+ClickSpark ("Explain repo" button). All of them respect `prefers-reduced-motion`.
