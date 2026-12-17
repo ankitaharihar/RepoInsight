@@ -367,8 +367,8 @@ export default function App() {
               <button onClick={handleLogout} className="logout-btn">Logout</button>
             </>
           ) : (
-            oauthConfig.github && (
-              <StarBorder as="a" href={getAuthUrl('github')} className="nav-signin-star" color="#e879f9" radius={10} duration={5} thickness={1}>
+            (oauthConfig.github || oauthConfig.google) && (
+              <StarBorder as="a" href="#signin" className="nav-signin-star" color="#e879f9" radius={10} duration={5} thickness={1}>
                 Sign in
               </StarBorder>
             )
@@ -407,8 +407,8 @@ export default function App() {
             repoInput={repoInput}
             setRepoInput={setRepoInput}
             autoRun={Boolean(linkedRepo)}
-            onLogin={() => initiateLogin('github')}
-            canLogin={oauthConfig.github}
+            onLogin={() => document.getElementById('signin')?.scrollIntoView({ behavior: 'smooth' })}
+            canLogin={oauthConfig.github || oauthConfig.google}
           />
 
           <section id="how-it-works" className="how-it-works" aria-labelledby="how-title">
@@ -435,7 +435,7 @@ export default function App() {
             </ol>
           </section>
 
-          <section className="landing-signin" aria-labelledby="signin-title">
+          <section id="signin" className="landing-signin" aria-labelledby="signin-title">
             <h2 id="signin-title">Want more?</h2>
             <p>Sign in to get 5 AI guides a day and to analyze GitHub profiles (languages, activity and repos).</p>
             <div className="auth-options-hero">
@@ -450,6 +450,9 @@ export default function App() {
                 <button className="login-btn google-login-btn disabled hero-secondary-btn" disabled>Continue with Google</button>
               )}
             </div>
+            <p className="signin-hint">
+              No GitHub account? Use <strong>Continue with Google</strong>. Any Google account works.
+            </p>
           </section>
         </main>
       ) : (
