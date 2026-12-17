@@ -1631,3 +1631,5 @@
 .rg-recent { margin-top: 0.6rem; }
 .rg-clear { font-size: 0.78rem; background: none; border: none; color: #94a3b8; cursor: pointer; text-decoration: underline; padding: 0.3rem; }
 .rg-clear:hover { color: #e2e8f0; }
+.logo { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; }
+.logo img { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0; }

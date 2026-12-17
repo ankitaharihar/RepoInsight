@@ -341,7 +341,7 @@ export default function App() {
       <div className="app-container">
         <nav className="navbar">
           <div className="nav-left">
-            <div className="logo">RepoInsight</div>
+            <a href="/" className="logo"><img src="/favicon.svg" alt="" width="30" height="30" />RepoInsight</a>
           </div>
         </nav>
         <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading...</div>
@@ -353,7 +353,7 @@ export default function App() {
     <div className="app-container">
       <nav className="navbar">
         <div className="nav-left">
-          <div className="logo">RepoInsight</div>
+          <a href="/" className="logo"><img src="/favicon.svg" alt="" width="30" height="30" />RepoInsight</a>
         </div>
         <div className="nav-right">
           {authUser ? (
