@@ -8,6 +8,8 @@ import Aurora from './components/reactbits/Aurora'
 import GradientText from './components/reactbits/GradientText'
 import ShinyText from './components/reactbits/ShinyText'
 import SpotlightCard from './components/reactbits/SpotlightCard'
+import StarBorder from './components/reactbits/StarBorder'
+import ClearInputButton from './components/ClearInputButton'
 import { parseGitHubUsername } from './githubUsername'
 import { readRepoParam } from './repoLink'
 
@@ -345,7 +347,10 @@ export default function App() {
       <div className="app-container">
         <nav className="navbar">
           <div className="nav-left">
-            <a href="/" className="logo"><img src="/favicon.svg" alt="" width="30" height="30" />RepoInsight</a>
+            <a href="/" className="logo">
+            <img src="/favicon.svg" alt="" width="30" height="30" />
+            <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={7} variant="linear">RepoInsight</GradientText>
+          </a>
           </div>
         </nav>
         <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading...</div>
@@ -357,7 +362,10 @@ export default function App() {
     <div className="app-container">
       <nav className="navbar">
         <div className="nav-left">
-          <a href="/" className="logo"><img src="/favicon.svg" alt="" width="30" height="30" />RepoInsight</a>
+          <a href="/" className="logo">
+            <img src="/favicon.svg" alt="" width="30" height="30" />
+            <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={7} variant="linear">RepoInsight</GradientText>
+          </a>
         </div>
         <div className="nav-right">
           {authUser ? (
@@ -366,7 +374,11 @@ export default function App() {
               <button onClick={handleLogout} className="logout-btn">Logout</button>
             </>
           ) : (
-            oauthConfig.github && <a href={getAuthUrl('github')} className="nav-signin">Sign in</a>
+            oauthConfig.github && (
+              <StarBorder as="a" href={getAuthUrl('github')} className="nav-signin-star" color="#e879f9" radius={10} duration={5} thickness={1}>
+                Sign in
+              </StarBorder>
+            )
           )}
         </div>
       </nav>
@@ -517,6 +529,15 @@ export default function App() {
                     }
                   }}
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                />
+                <ClearInputButton
+                  visible={Boolean(username)}
+                  label="Clear username"
+                  onClear={() => {
+                    setUsername('')
+                    setSuggestions([])
+                    setShowSuggestions(false)
+                  }}
                 />
                 {showSuggestions && (suggestionsLoading || suggestions.length > 0) && (
                   <div className="suggestions-list">

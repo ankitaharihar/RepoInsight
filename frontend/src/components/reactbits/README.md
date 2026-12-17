@@ -4,4 +4,4 @@ Copied unchanged from [React Bits](https://github.com/DavidHDev/react-bits) (com
 JS + CSS variants. License: MIT + Commons Clause (free to use in this app; not to be resold as a component library).
 
 Used: Aurora (hero background), GradientText (hero heading), ShinyText ("Free to try"), SpotlightCard ("How it works"),
-ClickSpark ("Explain repo" button). All of them respect `prefers-reduced-motion`.
+ClickSpark ("Explain repo" button), StarBorder (navbar "Sign in"). All of them respect `prefers-reduced-motion`.

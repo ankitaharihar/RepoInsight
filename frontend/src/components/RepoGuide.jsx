@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { shareUrlFor, toOwnerRepo, writeRepoParam } from "../repoLink";
 import ClickSpark from "./reactbits/ClickSpark";
+import ClearInputButton from "./ClearInputButton";
 import { addRecentRepo, clearRecentRepos, loadRecentRepos } from "../recentRepos";
 
 // Paste a GitHub repo URL -> get a step-by-step guide that is checked
@@ -45,6 +46,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
   const [recent, setRecent] = useState(loadRecentRepos);
   const runId = useRef(0);
   const autoRan = useRef(false);
+  const inputRef = useRef(null);
 
   const runGuide = async (value = repoInput) => {
     const repo = String(value || "").trim();
@@ -111,6 +113,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
           <div className="search-box">
             <div className="search-input-wrap">
               <input
+                ref={inputRef}
                 type="text"
                 placeholder="Paste a GitHub repo URL (e.g., https://github.com/owner/repo)"
                 value={repoInput}
@@ -120,6 +123,14 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
                     e.preventDefault();
                     runGuide();
                   }
+                }}
+              />
+              <ClearInputButton
+                visible={Boolean(repoInput) && !loading}
+                label="Clear repo link"
+                onClear={() => {
+                  setRepoInput("");
+                  inputRef.current?.focus();
                 }}
               />
             </div>
