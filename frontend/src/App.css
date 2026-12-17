@@ -1655,3 +1655,26 @@
   .search-box > .rg-spark, .search-box-landing > .rg-spark { width: 100% !important; }
   .rg-spark > .btn-primary { width: 100%; }
 }
+
+/* Navbar animation */
+.logo img { transition: transform 0.35s cubic-bezier(.2,.8,.2,1); }
+.logo:hover img { transform: rotate(-8deg) scale(1.08); }
+.logo .gradient-text, .logo > span { font-weight: 700; }
+.nav-signin-star { padding: 0.5rem 1rem; font-size: 0.9rem; font-weight: 600; }
+
+/* Clear (×) button inside search boxes */
+.search-input-wrap { display: flex; align-items: center; }
+.search-input-wrap input { padding-right: 2.2rem; }
+.input-clear {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  width: 24px; height: 24px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  background: rgba(168, 85, 247, 0.12);
+  color: #d8b4fe; cursor: pointer; padding: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.input-clear:hover { background: rgba(236, 72, 153, 0.25); color: #fff; transform: translateY(-50%) scale(1.08); }
+.input-clear:focus-visible { outline: 2px solid #c084fc; outline-offset: 2px; }
+/* The animated GradientText paints the brand name now; drop the old static gradient. */
+.logo { background: none; -webkit-text-fill-color: currentColor; color: #e9d5ff; }
