@@ -98,7 +98,7 @@ const depthOf = (path) => path.split("/").length - 1;
 const baseName = (path) => path.split("/").pop().toLowerCase();
 
 // Example apps, docs and test fixtures are not "the project". Read them last.
-const SIDE_FOLDER = /(^|\/)(examples?|samples?|demos?|docs?|tests?|fixtures?)\//;
+const SIDE_FOLDER = /(^|\/)(examples?|samples?|demos?|docs?|tests?|__tests__|e2e|specs?|fixtures?|__fixtures__|playgrounds?|sandbox(?:es)?)\//;
 
 /** Picks key files from the tree: root first, then up to 2 folders deep, skipping vendored code. */
 function selectKeyFiles(paths) {

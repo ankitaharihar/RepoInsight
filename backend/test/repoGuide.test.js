@@ -174,6 +174,28 @@ describe("LLM output validation (anti-hallucination)", () => {
   });
 });
 
+describe("committed .env warning", () => {
+  const snap = (paths) => ({
+    owner: "o", repo: "r", sha: "s",
+    meta: { description: "", license: "MIT", htmlUrl: "", stars: 0 },
+    readme: "# R\n" + "x".repeat(400),
+    readmePath: "README.md",
+    paths: ["README.md", "package.json", ...paths],
+    dirs: [],
+    files: { "package.json": JSON.stringify({ scripts: { dev: "vite" } }) },
+  });
+  const warned = (paths) => extractFacts(snap(paths)).missing.some((m) => m.includes(".env file is committed"));
+
+  test("test and playground .env files (like vite's) are not flagged", () => {
+    assert.equal(warned(["playground/env/.env", "packages/vite/src/node/__tests__/env/.env", "e2e/app/.env"]), false);
+  });
+
+  test("a real committed .env is still flagged", () => {
+    assert.equal(warned([".env"]), true);
+    assert.equal(warned(["server/.env"]), true);
+  });
+});
+
 describe("commands written in other common forms", () => {
   const { groundedCommands, isCommandGrounded } = require("../repoGuide/facts");
   const facts = {

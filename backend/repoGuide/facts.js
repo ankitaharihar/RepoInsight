@@ -357,8 +357,9 @@ function extractFacts(snapshot) {
     if (project) projects.push(project);
   }
 
-  // Example apps, docs and test fixtures (e.g. flask/examples/*) are not the project.
-  const SIDE = /(^|\/)(examples?|samples?|demos?|docs?|tests?|fixtures?)(\/|$)/;
+  // Example apps, docs, test fixtures and playgrounds (e.g. flask/examples/*,
+  // vite/playground/*) are not the project.
+  const SIDE = /(^|\/)(examples?|samples?|demos?|docs?|tests?|__tests__|e2e|specs?|fixtures?|__fixtures__|playgrounds?|sandbox(?:es)?)(\/|$)/;
   if (projects.some((p) => !SIDE.test(p.dir === "." ? "" : p.dir))) {
     for (let i = projects.length - 1; i >= 0; i -= 1) if (SIDE.test(projects[i].dir)) projects.splice(i, 1);
   }
