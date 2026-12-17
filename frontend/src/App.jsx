@@ -4,6 +4,10 @@ import axios from 'axios'
 import './App.css'
 import RepoGuide from './components/RepoGuide'
 import Footer from './components/Footer'
+import Aurora from './components/reactbits/Aurora'
+import GradientText from './components/reactbits/GradientText'
+import ShinyText from './components/reactbits/ShinyText'
+import SpotlightCard from './components/reactbits/SpotlightCard'
 import { parseGitHubUsername } from './githubUsername'
 import { readRepoParam } from './repoLink'
 
@@ -341,7 +345,7 @@ export default function App() {
       <div className="app-container">
         <nav className="navbar">
           <div className="nav-left">
-            <div className="logo">RepoInsight</div>
+            <a href="/" className="logo"><img src="/favicon.svg" alt="" width="30" height="30" />RepoInsight</a>
           </div>
         </nav>
         <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading...</div>
@@ -353,7 +357,7 @@ export default function App() {
     <div className="app-container">
       <nav className="navbar">
         <div className="nav-left">
-          <div className="logo">RepoInsight</div>
+          <a href="/" className="logo"><img src="/favicon.svg" alt="" width="30" height="30" />RepoInsight</a>
         </div>
         <div className="nav-right">
           {authUser ? (
@@ -376,14 +380,23 @@ export default function App() {
 
       {!authUser ? (
         <main className="landing-section">
+          <div className="landing-aurora" aria-hidden="true">
+            <Aurora colorStops={['#5b21b6', '#be185d', '#7c3aed']} amplitude={0.9} blend={0.7} height={0.42} speed={0.5} glow={0.5} />
+          </div>
           <div className="landing-hero">
-            <h1>Understand any GitHub repo in minutes</h1>
+            <h1 className="landing-title">
+              <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={6} variant="linear" glow={0.25}>
+                Understand any GitHub repo in minutes
+              </GradientText>
+            </h1>
             <p>
               Paste a repository link. RepoInsight reads its real config files and README, then gives you
               setup steps, the environment variables you need and a map of the project. Every command is
               checked against the repo, and anything it could not verify is clearly marked.
             </p>
-            <p className="landing-note">Free to try, no sign-in needed.</p>
+            <p className="landing-note">
+              <ShinyText text="Free to try, no sign-in needed." color="#86efac" shineColor="#f0fdf4" speed={3} />
+            </p>
           </div>
 
           <RepoGuide
@@ -399,16 +412,22 @@ export default function App() {
             <h2 id="how-title">How it works</h2>
             <ol className="how-steps">
               <li>
-                <strong>Reads the real files</strong>
-                <span>package.json, requirements.txt, Dockerfile, .env.example, the README and more.</span>
+                <SpotlightCard className="how-card" spotlightColor="rgba(168, 85, 247, 0.25)">
+                  <strong>Reads the real files</strong>
+                  <span>package.json, requirements.txt, Dockerfile, .env.example, the README and more.</span>
+                </SpotlightCard>
               </li>
               <li>
-                <strong>Shows verified steps first</strong>
-                <span>In about 2 seconds you get commands that come straight from those files.</span>
+                <SpotlightCard className="how-card" spotlightColor="rgba(168, 85, 247, 0.25)">
+                  <strong>Shows verified steps first</strong>
+                  <span>In about 2 seconds you get commands that come straight from those files.</span>
+                </SpotlightCard>
               </li>
               <li>
-                <strong>AI fills in the why</strong>
-                <span>An AI explanation is added, then checked again so it cannot invent commands or env vars.</span>
+                <SpotlightCard className="how-card" spotlightColor="rgba(168, 85, 247, 0.25)">
+                  <strong>AI fills in the why</strong>
+                  <span>An AI explanation is added, then checked again so it cannot invent commands or env vars.</span>
+                </SpotlightCard>
               </li>
             </ol>
           </section>

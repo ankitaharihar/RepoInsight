@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { shareUrlFor, toOwnerRepo, writeRepoParam } from "../repoLink";
+import ClickSpark from "./reactbits/ClickSpark";
+import { addRecentRepo, clearRecentRepos, loadRecentRepos } from "../recentRepos";
 
 // Paste a GitHub repo URL -> get a step-by-step guide that is checked
 // against the repo's real files. Commands that could not be verified are
@@ -40,6 +42,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
   const [error, setError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
   const [data, setData] = useState(null);
+  const [recent, setRecent] = useState(loadRecentRepos);
   const runId = useRef(0);
   const autoRan = useRef(false);
 
@@ -62,7 +65,9 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
       if (id !== runId.current) return;
       setData(preview.data);
       setLoading(false);
-      writeRepoParam(toOwnerRepo(preview.data.repo || repo));
+      const ownerRepo = toOwnerRepo(preview.data.repo || repo);
+      writeRepoParam(ownerRepo);
+      setRecent((list) => addRecentRepo(ownerRepo, list));
       if (preview.data.cached) return; // the full AI guide for this commit is already saved
     } catch (err) {
       if (id !== runId.current) return;
@@ -118,12 +123,40 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
                 }}
               />
             </div>
-            <button className="btn-primary" onClick={() => runGuide()} disabled={loading}>
-              {loading ? "Reading repo…" : "Explain repo"}
-            </button>
+            <ClickSpark className="rg-spark" sparkColor="#f0abfc" sparkCount={10} sparkRadius={34} style={{ width: "auto", height: "auto" }}>
+              <button className="btn-primary" onClick={() => runGuide()} disabled={loading}>
+                {loading ? "Reading repo…" : "Explain repo"}
+              </button>
+            </ClickSpark>
           </div>
           {error && <p className="error-message">{error}</p>}
           {loading && <p className="rg-muted">Reading the config files and README…</p>}
+          {recent.length > 0 && !loading && (
+            <div className="rg-examples rg-recent">
+              <span className="rg-muted">Recent:</span>
+              {recent.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="rg-example"
+                  onClick={() => {
+                    setRepoInput(item);
+                    runGuide(item);
+                  }}
+                >
+                  {item}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="rg-clear"
+                onClick={() => setRecent(clearRecentRepos())}
+                title="Remove the recent list from this browser"
+              >
+                Clear
+              </button>
+            </div>
+          )}
           {!data && !loading && (
             <div className="rg-examples">
               <span className="rg-muted">Try an example:</span>

@@ -88,6 +88,7 @@ const registerUser = async (user) => {
 
 const signAuthToken = (user) => {
   return jwt.sign({ user }, AUTH_TOKEN_SECRET, {
+    algorithm: "HS256",
     expiresIn: AUTH_TOKEN_TTL,
   });
 };
@@ -100,7 +101,8 @@ const readAuthUserFromToken = (req) => {
   if (!token) return null;
 
   try {
-    const payload = jwt.verify(token, AUTH_TOKEN_SECRET);
+    // Only accept the algorithm we sign with.
+    const payload = jwt.verify(token, AUTH_TOKEN_SECRET, { algorithms: ["HS256"] });
     if (!payload?.user?.id) return null;
     return payload.user;
   } catch {
@@ -229,6 +231,49 @@ const getPrimaryEmail = (emails = []) => {
   return primary?.email || emails.find((entry) => entry.verified)?.email || "";
 };
 
+// Names come from GitHub/Google profiles, which anyone can set to anything,
+// so they are escaped before going into the HTML email.
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+
+const providerLabel = (provider) => (provider === "google" ? "Google" : "GitHub");
+
+const buildWelcomeEmail = (user) => {
+  const name = String(user.name || user.login || "there").slice(0, 80);
+  const safeName = escapeHtml(name);
+  const site = FRONTEND_URL.replace(/\/+$/, "");
+  const provider = providerLabel(user.provider);
+
+  return {
+    subject: "Welcome to RepoInsight",
+    text:
+      `Hi ${name},\n\n` +
+      `Thanks for signing in to RepoInsight with ${provider}.\n\n` +
+      `Here is what you can do now:\n` +
+      `- Repo Guide: paste any public GitHub repo and get verified setup steps, env variables and a project map (5 AI guides a day)\n` +
+      `- Profile: see languages, activity and repos for any GitHub user\n\n` +
+      `Try it: ${site}\n\n` +
+      `Found a bug or have an idea? Reply to this email or open an issue: https://github.com/ankitaharihar/RepoInsight/issues\n\n` +
+      `If you did not sign in, you can ignore this email.\n\n` +
+      `Ankita, RepoInsight`,
+    html: `
+      <div style="font-family:Inter,Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:560px;margin:0 auto">
+        <h2 style="margin:0 0 12px;color:#111827">Welcome to RepoInsight</h2>
+        <p>Hi ${safeName},</p>
+        <p>Thanks for signing in with <strong>${provider}</strong>. Here is what you can do now:</p>
+        <ul style="padding-left:20px;margin:0 0 16px">
+          <li><strong>Repo Guide:</strong> paste any public GitHub repo and get verified setup steps, env variables and a project map (5 AI guides a day)</li>
+          <li><strong>Profile:</strong> see languages, activity and repos for any GitHub user</li>
+        </ul>
+        <p style="margin:20px 0"><a href="${escapeHtml(site)}" style="background:#a855f7;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open RepoInsight</a></p>
+        <p>Found a bug or have an idea? Reply to this email or <a href="https://github.com/ankitaharihar/RepoInsight/issues">open an issue</a>.</p>
+        <p style="color:#6b7280;font-size:13px">If you did not sign in, you can ignore this email.</p>
+        <p style="margin-top:18px;color:#6b7280">Ankita, RepoInsight</p>
+      </div>
+    `,
+  };
+};
+
 const sendNewUserWelcomeEmail = async (user) => {
   if (!user.email) return false;
 
@@ -238,28 +283,13 @@ const sendNewUserWelcomeEmail = async (user) => {
     return false;
   }
 
-  const displayName = user.name || user.login || "there";
-
+  const { subject, text, html } = buildWelcomeEmail(user);
   await mailer.sendMail({
     from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
     to: user.email,
-    subject: "Welcome to RepoInsight",
-    text: `Hi ${displayName},\n\nWelcome to RepoInsight. Your ${user.provider} account was successfully connected and your workspace is now ready.\n\nYou can now analyze GitHub profiles, get profile insights, and explore repository analytics.\n\nIf this was not you, please secure your account immediately.\n\n- RepoInsight Team`,
-    html: `
-      <div style="font-family:Inter,Arial,sans-serif;line-height:1.6;color:#0f172a;max-width:560px;margin:0 auto">
-        <h2 style="margin:0 0 12px;color:#111827">Welcome to RepoInsight</h2>
-        <p>Hi ${displayName},</p>
-        <p>Your <strong>${user.provider}</strong> account was connected successfully.</p>
-        <p style="margin:16px 0">You can now:</p>
-        <ul style="padding-left:20px;margin:0 0 16px">
-          <li>Analyze GitHub profiles</li>
-          <li>Get profile insights</li>
-          <li>Explore repository-level analytics</li>
-        </ul>
-        <p>If this was not you, please secure your account immediately.</p>
-        <p style="margin-top:18px;color:#6b7280">- RepoInsight Team</p>
-      </div>
-    `,
+    subject,
+    text,
+    html,
   });
 
   return true;
@@ -991,3 +1021,5 @@ if (require.main === module && process.env.NODE_ENV !== "production") {
 }
 
 module.exports = app;
+// Exposed for tests.
+module.exports.buildWelcomeEmail = buildWelcomeEmail;
