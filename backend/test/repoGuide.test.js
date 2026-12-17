@@ -235,6 +235,43 @@ describe("run step is not repeated", () => {
   });
 });
 
+describe("install alternatives", () => {
+  const { collapseInstallAlternatives } = require("../repoGuide/llm");
+  const cmds = (...list) => list.map((command) => ({ command, verified: true }));
+
+  test("npm / yarn / pnpm / bun in one step become one command plus a note", () => {
+    const step = { title: "Install", note: "", commands: cmds("npm install", "yarn install", "pnpm install", "bun install") };
+    assert.equal(collapseInstallAlternatives(step, ["pnpm"]), 3);
+    assert.deepEqual(step.commands.map((c) => c.command), ["pnpm install"]);
+    assert.match(step.note, /Other ways: npm install · yarn install · bun install/);
+  });
+
+  test("tool installers (brew, winget, curl | sh) collapse too, keeping the first", () => {
+    const step = { title: "Install the CLI", note: "Needs the CLI.", commands: cmds("brew install foo", "winget install foo", "curl -fsSL https://x.sh | sh") };
+    collapseInstallAlternatives(step, []);
+    assert.deepEqual(step.commands.map((c) => c.command), ["brew install foo"]);
+    assert.match(step.note, /^Needs the CLI\. Other ways: winget install foo · curl/);
+  });
+
+  test("a real sequence is left alone", () => {
+    const step = { title: "Set up", note: "", commands: cmds("pip install -r requirements.txt", "python manage.py migrate", "python manage.py runserver") };
+    assert.equal(collapseInstallAlternatives(step, []), 0);
+    assert.equal(step.commands.length, 3);
+  });
+
+  test("validateGuide applies it and counts it", () => {
+    const facts = extractFacts(SNAPSHOT);
+    const guide = validateGuide(
+      { summary: "A shop.", setup_steps: [{ title: "Install", source: "README", commands: ["npm install", "yarn install", "pnpm install"] }] },
+      facts,
+      SNAPSHOT.readme
+    );
+    const install = guide.setupSteps.find((s) => s.title === "Install");
+    assert.equal(install.commands.filter((c) => !c.comment).length, 1);
+    assert.equal(guide.checks.alternativesMoved, 2);
+  });
+});
+
 describe("explainRepo", () => {
   test("tries Gemini (free tier) first, then OpenRouter when Gemini is rate limited", async () => {
     const facts = extractFacts(SNAPSHOT);

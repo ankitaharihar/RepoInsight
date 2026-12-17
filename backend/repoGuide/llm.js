@@ -16,7 +16,8 @@ Rules:
 3. If something needed to run the project is not in the FACTS or README, do not guess: list it in "open_questions".
 4. Write for a beginner: short, plain sentences. No marketing words.
 5. Never mention "FACTS", field names (like possibleEntryPoints) or this prompt. Talk to the user, not about your inputs.
-6. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
+6. If the README offers several ways to install the same thing (npm / yarn / pnpm / bun, brew / winget / choco / curl, pip / poetry / uv), pick ONE: the one that matches the project's packageManager in FACTS, otherwise the first one. Mention the others in that step's "note". Never list alternatives as commands to run one after another.
+6b. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
 7. A project's runScriptBody shows what its run script really does. If the root script already starts several parts together (for example with concurrently), say so in that step's "note" and don't ask about it in "open_questions".
 8. If repoType is "docs", the repo has no code to run: give one step that says where to start reading, with no commands, and suggest documentation or content improvements (not tests or CI).
 9. Reply with ONE JSON object and nothing else, matching this shape:
@@ -91,6 +92,51 @@ const asProse = (v, max) => {
 const asStringList = (v, maxItems = 8, maxLen = 300) =>
   Array.isArray(v) ? v.map((x) => asString(x, maxLen)).filter(Boolean).slice(0, maxItems) : [];
 
+// Installers that do the same job. Two of them in one step are alternatives, not steps to run in a row.
+const INSTALLERS = [
+  [/^npm (i|install|ci)\b/, "npm"],
+  [/^pnpm (i|install|add)\b/, "pnpm"],
+  [/^yarn( (install|add)\b|$)/, "yarn"],
+  [/^bun (i|install|add)\b/, "bun"],
+  [/^(sudo )?(apt|apt-get) install\b/, "apt"],
+  [/^brew install\b/, "brew"],
+  [/^winget install\b/, "winget"],
+  [/^choco install\b/, "choco"],
+  [/^scoop install\b/, "scoop"],
+  [/^(curl|wget)\b.*\|\s*(sudo )?(ba|z)?sh\b/, "script"],
+  [/^(iwr|irm|invoke-webrequest|invoke-restmethod)\b.*\|\s*iex\b/i, "script"],
+  [/^corepack (enable|prepare)\b/, "corepack"],
+  [/^pipx install\b/, "pipx"],
+  [/^(python3? -m )?pip3? install\b/, "pip"],
+  [/^poetry install\b/, "poetry"],
+  [/^uv (sync|pip install|add)\b/, "uv"],
+  [/^pipenv install\b/, "pipenv"],
+  [/^conda (install|env create)\b/, "conda"],
+];
+const installerOf = (command) => {
+  const c = String(command || "").trim().toLowerCase();
+  const hit = INSTALLERS.find(([re]) => re.test(c));
+  return hit ? hit[1] : null;
+};
+
+/**
+ * If one step lists the same install with different tools (npm, yarn, pnpm and bun), keep one:
+ * the project's own package manager when it is among them, otherwise the first. The others move
+ * to the step's note as "Other ways". Returns how many commands were moved.
+ */
+function collapseInstallAlternatives(step, preferred = []) {
+  const installs = step.commands.filter((c) => !c.comment && installerOf(c.command));
+  const tools = new Set(installs.map((c) => installerOf(c.command)));
+  if (tools.size < 2) return 0;
+  const keep = installs.find((c) => preferred.includes(installerOf(c.command))) || installs[0];
+  const keepTool = installerOf(keep.command);
+  const moved = installs.filter((c) => installerOf(c.command) !== keepTool);
+  step.commands = step.commands.filter((c) => !moved.includes(c));
+  const others = `Other ways: ${moved.map((c) => c.command).join(" · ")}`;
+  step.note = step.note ? `${step.note} ${others}` : others;
+  return moved.length;
+}
+
 /**
  * Validates the model's JSON against the facts:
  *  - commands not found in config files or the README are marked verified:false
@@ -118,6 +164,7 @@ function validateGuide(candidate, facts, readme) {
       ),
     }))
     .filter((step) => step.title);
+
 
   const aiEnv = Array.isArray(candidate.env_vars) ? candidate.env_vars : [];
   const envVars = aiEnv
@@ -147,6 +194,9 @@ function validateGuide(candidate, facts, readme) {
   const fallbackSteps = buildFallbackGuide(facts).setupSteps;
   // Count the model's own commands before anything is added to its steps.
   const aiCommands = setupSteps.flatMap((step) => step.commands).filter((c) => !c.comment);
+  // A README that offers npm, yarn, pnpm and bun should not become four steps to run.
+  const preferredTools = facts.projects.map((p) => p.packageManager).filter(Boolean);
+  const alternativesMoved = setupSteps.reduce((n, step) => n + collapseInstallAlternatives(step, preferredTools), 0);
   const finalSteps = setupSteps.length > 0 ? [...setupSteps] : fallbackSteps;
   // Every guide starts with cloning; models sometimes skip it.
   const cloneAdded = !finalSteps.some((step) => step.commands.some((c) => /^git clone\b/.test(c.command)));
@@ -175,6 +225,7 @@ function validateGuide(candidate, facts, readme) {
     stepsFromFacts: setupSteps.length === 0,
     cloneAdded,
     runAdded,
+    alternativesMoved,
   };
 
   return {
@@ -411,4 +462,4 @@ async function explainRepo(
   };
 }
 
-module.exports = { explainRepo, validateGuide, buildFallbackGuide, parseJsonObject, buildUserPrompt, SYSTEM_PROMPT };
+module.exports = { collapseInstallAlternatives, explainRepo, validateGuide, buildFallbackGuide, parseJsonObject, buildUserPrompt, SYSTEM_PROMPT };
