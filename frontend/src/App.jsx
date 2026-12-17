@@ -4,6 +4,8 @@ import axios from 'axios'
 import './App.css'
 import RepoGuide from './components/RepoGuide'
 import Footer from './components/Footer'
+import Navbar from './components/Navbar'
+import Faq from './components/Faq'
 import GhostFibers from './components/reactbits/GhostFibers'
 import GradientText from './components/reactbits/GradientText'
 import ShinyText from './components/reactbits/ShinyText'
@@ -348,14 +350,7 @@ export default function App() {
   if (loading && !authUser) {
     return (
       <div className="app-container">
-        <nav className="navbar">
-          <div className="nav-left">
-            <a href="/" className="logo">
-            <img src="/favicon.svg" alt="" width="30" height="30" />
-            <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={7} variant="linear">RepoInsight</GradientText>
-          </a>
-          </div>
-        </nav>
+        <Navbar />
         <div style={{ textAlign: 'center', padding: '2rem', color: '#a59cba' }}>Loading...</div>
       </div>
     )
@@ -363,15 +358,11 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <nav className="navbar">
-        <div className="nav-left">
-          <a href="/" className="logo">
-            <img src="/favicon.svg" alt="" width="30" height="30" />
-            <GradientText colors={['#c084fc', '#f472b6', '#a855f7']} animationSpeed={7} variant="linear">RepoInsight</GradientText>
-          </a>
-        </div>
-        <div className="nav-right">
-          {authUser ? (
+      <Navbar
+        showHowItWorks={!authUser}
+        onRepoGuide={authUser ? () => setView('repo') : undefined}
+        right={
+          authUser ? (
             <>
               <span className="user-name">{authUser.login}</span>
               <button onClick={handleLogout} className="logout-btn">Logout</button>
@@ -382,9 +373,9 @@ export default function App() {
                 Sign in
               </StarBorder>
             )
-          )}
-        </div>
-      </nav>
+          )
+        }
+      />
 
       {loginError && (
         <div className="login-error-banner" role="alert">
@@ -436,7 +427,7 @@ export default function App() {
             canLogin={oauthConfig.github}
           />
 
-          <section className="how-it-works" aria-labelledby="how-title">
+          <section id="how-it-works" className="how-it-works" aria-labelledby="how-title">
             <h2 id="how-title">How it works</h2>
             <ol className="how-steps">
               <li>
@@ -670,6 +661,7 @@ export default function App() {
         </div>
       )}
 
+      <Faq />
       <Footer />
     </div>
   )

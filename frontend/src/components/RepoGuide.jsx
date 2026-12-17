@@ -110,7 +110,7 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
   const unverifiedCount = guide ? guide.setupSteps.flatMap((s) => s.commands).filter((c) => !c.verified && !c.comment).length : 0;
 
   return (
-    <section className="repo-guide">
+    <section id="repo-guide" className="repo-guide">
       <div className="search-section">
         <div className="search-wrapper">
           <div className="search-box">
