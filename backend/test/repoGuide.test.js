@@ -174,6 +174,45 @@ describe("LLM output validation (anti-hallucination)", () => {
   });
 });
 
+describe("commands written in other common forms", () => {
+  const { groundedCommands, isCommandGrounded } = require("../repoGuide/facts");
+  const facts = {
+    repo: "octo/app",
+    projects: [
+      { commands: [{ cd: [], command: "npm install" }, { cd: [], command: "npm run dev" }] },
+      { commands: [{ cd: ["cd backend"], command: "npm install" }, { cd: ["cd backend"], command: "npm run dev" }] },
+    ],
+    dockerCommands: [],
+    makeTargets: null,
+  };
+  const g = groundedCommands(facts, "");
+
+  test("cd folder && command is verified when both parts are", () => {
+    assert.equal(isCommandGrounded("cd backend && npm run dev", g), true);
+    assert.equal(isCommandGrounded("cd backend && rm -rf /", g), false);
+    assert.equal(isCommandGrounded("cd nowhere && npm run dev", g), false);
+  });
+
+  test("npm --prefix folder is the same as cd folder + command", () => {
+    assert.equal(isCommandGrounded("npm install --prefix backend", g), true);
+    assert.equal(isCommandGrounded("npm install --prefix ./backend/", g), true);
+    assert.equal(isCommandGrounded("npm install --prefix secret", g), false);
+  });
+});
+
+describe("run step is not repeated", () => {
+  test("no extra Run step when the model already starts a project with cd && run", () => {
+    const facts = extractFacts(SNAPSHOT);
+    const run = buildFallbackGuide(facts).setupSteps.find((s) => s.title.startsWith("Run "));
+    const runCmd = run.commands.filter((c) => !/^cd /.test(c.command)).map((c) => c.command)[0];
+    const cd = run.commands.find((c) => /^cd /.test(c.command));
+    const command = cd ? `${cd.command} && ${runCmd}` : runCmd;
+    const guide = validateGuide({ summary: "A shop.", setup_steps: [{ title: "Start it", source: "README", commands: [command] }] }, facts, SNAPSHOT.readme);
+    assert.equal(guide.checks.runAdded, false);
+    assert.equal(guide.setupSteps.filter((s) => s.title.startsWith("Run ")).length, 0);
+  });
+});
+
 describe("explainRepo", () => {
   test("tries Gemini (free tier) first, then OpenRouter when Gemini is rate limited", async () => {
     const facts = extractFacts(SNAPSHOT);
