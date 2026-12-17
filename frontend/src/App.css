@@ -1829,3 +1829,8 @@ html { scroll-behavior: smooth; scroll-padding-top: 84px; }
 .faq-item a:hover { text-decoration: underline; }
 .nav-dropdown { background: #0e0916; }
 @media (max-width: 860px) { .nav-mobile { background: #08050e; box-shadow: 0 24px 40px rgba(0, 0, 0, 0.6); } }
+
+/* Signed-in pages get the same GhostFibers hero background */
+.dashboard-shell { position: relative; overflow: hidden; margin-top: -68px; padding-top: 68px; }
+.dashboard-shell .hero-section { margin-top: 56px; }
+.hero-section h1.landing-title { background: none; -webkit-text-fill-color: initial; }
