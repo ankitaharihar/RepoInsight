@@ -4,7 +4,7 @@ import axios from 'axios'
 import './App.css'
 import RepoGuide from './components/RepoGuide'
 import Footer from './components/Footer'
-import Aurora from './components/reactbits/Aurora'
+import GhostFibers from './components/reactbits/GhostFibers'
 import GradientText from './components/reactbits/GradientText'
 import ShinyText from './components/reactbits/ShinyText'
 import SpotlightCard from './components/reactbits/SpotlightCard'
@@ -15,6 +15,9 @@ import { readRepoParam } from './repoLink'
 
 // Charts pull in the big charting library: load them only when a profile is shown.
 const Charts = lazy(() => import('./components/Charts'))
+
+// Fewer fibers on phones keeps the hero smooth.
+const isSmallScreen = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 640px)').matches
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 const AUTH_TOKEN_KEY = 'repoinsight_auth_token'
@@ -353,7 +356,7 @@ export default function App() {
           </a>
           </div>
         </nav>
-        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading...</div>
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#a59cba' }}>Loading...</div>
       </div>
     )
   }
@@ -393,7 +396,20 @@ export default function App() {
       {!authUser ? (
         <main className="landing-section">
           <div className="landing-aurora" aria-hidden="true">
-            <Aurora colorStops={['#5b21b6', '#be185d', '#7c3aed']} amplitude={0.9} blend={0.7} height={0.42} speed={0.5} glow={0.5} />
+            <GhostFibers
+              glowColor="#8b5cf6"
+              secondaryColor="#6d28d9"
+              lineColor="#e9d5ff"
+              layers={isSmallScreen ? 2 : 3}
+              threads={isSmallScreen ? 40 : 72}
+              twist={1.2}
+              fiberStyle="dots"
+              depthOfField={0.85}
+              hoverEffect="focus"
+              intro
+              mouseInteraction
+              vignette={0.2}
+            />
           </div>
           <div className="landing-hero">
             <h1 className="landing-title">

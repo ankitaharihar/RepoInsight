@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { shareUrlFor, toOwnerRepo, writeRepoParam } from "../repoLink";
 import ClickSpark from "./reactbits/ClickSpark";
 import ClearInputButton from "./ClearInputButton";
+
+// The meter uses the motion library; load it only once a guide is shown.
+const ContextMeter = lazy(() => import("./reactbits/ContextMeter"));
 import { addRecentRepo, clearRecentRepos, loadRecentRepos } from "../recentRepos";
 
 // Paste a GitHub repo URL -> get a step-by-step guide that is checked
@@ -217,6 +220,24 @@ export default function RepoGuide({ apiBaseUrl, repoInput, setRepoInput, autoRun
             </div>
           </header>
 
+          {data.usage && !data.preview && data.usage.limit > 0 && (
+            <div className="rg-meter">
+              <Suspense fallback={null}>
+                <ContextMeter
+                  title={data.usage.signedIn === false ? "Free AI guides today" : "AI guides today"}
+                  unit={data.usage.limit === 1 ? "guide" : "guides"}
+                  limit={data.usage.limit}
+                  segments={Math.max(16, data.usage.limit * 6)}
+                  items={[{ label: "Used today", tokens: data.usage.used, color: "#a855f7" }]}
+                  showRemaining
+                  surfaceColor="#120c1c"
+                  color="#ece7f5"
+                  width={300}
+                  radius={18}
+                />
+              </Suspense>
+            </div>
+          )}
           {data.warning && <p className="rg-warning">ℹ️ {data.warning}</p>}
           {needsLogin && onLogin && canLogin && (
             <p className="rg-login-cta">

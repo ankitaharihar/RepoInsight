@@ -35,10 +35,10 @@ export function LanguageChart({ languageData = [], repos = [], theme = "dark" })
   const data = languageData.length > 0 ? languageData : fallbackData;
   const isLight = theme === "light";
   const tooltipStyle = {
-    backgroundColor: isLight ? "#ffffff" : "#0f172a",
-    border: isLight ? "1px solid rgba(148,163,184,0.36)" : "1px solid rgba(255,255,255,0.12)",
+    backgroundColor: isLight ? "#ffffff" : "#0d0a14",
+    border: isLight ? "1px solid rgba(167, 139, 250,0.36)" : "1px solid rgba(255,255,255,0.12)",
     borderRadius: "12px",
-    color: isLight ? "#0f172a" : "#e2e8f0"
+    color: isLight ? "#0d0a14" : "#ece7f5"
   };
 
   return (
@@ -59,8 +59,8 @@ export function LanguageChart({ languageData = [], repos = [], theme = "dark" })
         <Tooltip
           formatter={(value, name) => [value, name]}
           contentStyle={tooltipStyle}
-          labelStyle={{ color: isLight ? "#334155" : "#cbd5e1" }}
-          cursor={{ fill: isLight ? "rgba(15,23,42,0.05)" : "rgba(255,255,255,0.06)" }}
+          labelStyle={{ color: isLight ? "#2e2147" : "#d6cfe3" }}
+          cursor={{ fill: isLight ? "rgba(16, 11, 26,0.05)" : "rgba(255,255,255,0.06)" }}
         />
       </PieChart>
     </ResponsiveContainer>
@@ -94,8 +94,8 @@ export function RadarChartBox({ repos, theme = "dark" }) {
   return (
     <ResponsiveContainer width="100%" height={260}>
       <RadarChart data={data}>
-        <PolarGrid stroke={isLight ? "#94a3b8" : "#334155"} />
-        <PolarAngleAxis dataKey="subject" stroke={isLight ? "#64748b" : "#94a3b8"} />
+        <PolarGrid stroke={isLight ? "#a59cba" : "#2e2147"} />
+        <PolarAngleAxis dataKey="subject" stroke={isLight ? "#7c7290" : "#a59cba"} />
         <Radar
           dataKey="A"
           stroke="#a855f7"
@@ -143,18 +143,18 @@ export function ActivityChart({ theme = "dark", repos = [] }) {
             <stop offset="100%" stopColor="#a855f7" />
           </linearGradient>
         </defs>
-        <XAxis dataKey="name" stroke={isLight ? "#64748b" : "#94a3b8"} interval={1} fontSize={12} />
-        <YAxis allowDecimals={false} width={28} stroke={isLight ? "#64748b" : "#94a3b8"} fontSize={12} />
+        <XAxis dataKey="name" stroke={isLight ? "#7c7290" : "#a59cba"} interval={1} fontSize={12} />
+        <YAxis allowDecimals={false} width={28} stroke={isLight ? "#7c7290" : "#a59cba"} fontSize={12} />
         <Tooltip
           formatter={(value) => [value, "repos updated"]}
           contentStyle={{
-            backgroundColor: isLight ? "#ffffff" : "#0f172a",
-            border: isLight ? "1px solid rgba(148,163,184,0.36)" : "1px solid rgba(255,255,255,0.12)",
+            backgroundColor: isLight ? "#ffffff" : "#0d0a14",
+            border: isLight ? "1px solid rgba(167, 139, 250,0.36)" : "1px solid rgba(255,255,255,0.12)",
             borderRadius: "12px",
-            color: isLight ? "#0f172a" : "#e2e8f0"
+            color: isLight ? "#0d0a14" : "#ece7f5"
           }}
-          labelStyle={{ color: isLight ? "#334155" : "#cbd5e1" }}
-          cursor={{ fill: isLight ? "rgba(15,23,42,0.05)" : "rgba(255,255,255,0.06)" }}
+          labelStyle={{ color: isLight ? "#2e2147" : "#d6cfe3" }}
+          cursor={{ fill: isLight ? "rgba(16, 11, 26,0.05)" : "rgba(255,255,255,0.06)" }}
         />
         <Bar dataKey="value" fill="url(#activityBar)" radius={[6, 6, 0, 0]} />
       </BarChart>
