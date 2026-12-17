@@ -353,7 +353,7 @@ export default function App() {
           </a>
           </div>
         </nav>
-        <div style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>Loading...</div>
+        <div style={{ textAlign: 'center', padding: '2rem', color: '#a59cba' }}>Loading...</div>
       </div>
     )
   }
@@ -393,7 +393,7 @@ export default function App() {
       {!authUser ? (
         <main className="landing-section">
           <div className="landing-aurora" aria-hidden="true">
-            <Aurora colorStops={['#5b21b6', '#be185d', '#7c3aed']} amplitude={0.9} blend={0.7} height={0.42} speed={0.5} glow={0.5} />
+            <Aurora colorStops={['#3b0764', '#6d28d9', '#4c1d95']} amplitude={0.9} blend={0.7} height={0.42} speed={0.5} glow={0.5} />
           </div>
           <div className="landing-hero">
             <h1 className="landing-title">

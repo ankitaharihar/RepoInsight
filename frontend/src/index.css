@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
 body {
-  background-color: var(--bg, #020617);
+  background-color: var(--bg, #050308);
   margin: 0;
 }
