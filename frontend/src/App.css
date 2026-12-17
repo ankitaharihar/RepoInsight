@@ -1628,3 +1628,6 @@
 .rg-example:hover { background: rgba(168, 85, 247, 0.14); }
 .search-wrapper { flex-wrap: wrap; }
 .search-wrapper > .error-message, .search-wrapper > .rg-muted, .search-wrapper > .rg-examples { flex-basis: 100%; text-align: center; }
+.rg-recent { margin-top: 0.6rem; }
+.rg-clear { font-size: 0.78rem; background: none; border: none; color: #94a3b8; cursor: pointer; text-decoration: underline; padding: 0.3rem; }
+.rg-clear:hover { color: #e2e8f0; }

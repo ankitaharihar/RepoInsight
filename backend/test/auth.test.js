@@ -81,3 +81,24 @@ test("repo guide rejects invalid input without using quota", async () => {
   });
   assert.equal(res.status, 400);
 });
+
+test("tokens signed with another algorithm are rejected", async () => {
+  const user = { id: "u1", login: "octo", provider: "github" };
+  const ok = jwt.sign({ user }, process.env.JWT_SECRET, { algorithm: "HS256", expiresIn: "1h" });
+  const other = jwt.sign({ user }, process.env.JWT_SECRET, { algorithm: "HS512", expiresIn: "1h" });
+  const me = async (token) => (await (await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })).json()).user;
+  assert.equal((await me(ok))?.id, "u1");
+  assert.equal(await me(other), null);
+});
+
+test("welcome email escapes names and mentions the Repo Guide", () => {
+  const { subject, html, text } = app.buildWelcomeEmail({
+    name: '<a href="https://evil.example">Click</a>',
+    provider: "github",
+  });
+  assert.equal(subject, "Welcome to RepoInsight");
+  assert.ok(!html.includes('<a href="https://evil.example">'), "raw HTML from the name must not reach the email");
+  assert.ok(html.includes("&lt;a href=&quot;https://evil.example&quot;&gt;"));
+  assert.match(html, /Repo Guide/);
+  assert.match(text, /Repo Guide/);
+});
