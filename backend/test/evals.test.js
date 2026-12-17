@@ -7,6 +7,9 @@ const { selectKeyFiles } = require("../repoGuide/github");
 const { validateGuide, buildFallbackGuide } = require("../repoGuide/llm");
 const { scoreCase, summarize } = require("../evals/score");
 
+// Tests pick providers explicitly; a key in a local .env must not change them.
+delete process.env.GEMINI_API_KEY;
+
 const snap = ({ paths = [], files = {}, readme = "# Project\n" + "text ".repeat(80), meta = { license: "MIT" }, repo = "r" }) => ({
   owner: "o",
   repo,

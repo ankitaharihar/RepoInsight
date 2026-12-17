@@ -10,7 +10,7 @@ flowchart LR
     U -->|API calls + JWT| V[Vercel<br/>Express backend]
     V -->|REST API, 4 calls per repo| G[GitHub API]
     V -->|file contents| R[raw.githubusercontent.com]
-    V -->|explain facts| O[OpenRouter<br/>LLM]
+    V -->|explain facts| O[Gemini free tier<br/>OpenRouter backup]
     V -->|cache, quota, users| M[(MongoDB Atlas)]
     V -->|OAuth| A[GitHub / Google login]
 ```
@@ -21,7 +21,7 @@ flowchart LR
 | Backend (`backend/server.js`) | Vercel serverless function (`api/index.js`) | Login, GitHub data, Repo Guide |
 | Repo Guide (`backend/repoGuide/`) | Inside the backend | Reads a repo and builds the setup guide |
 | Database | MongoDB Atlas (free tier) | Guide cache, daily usage, known users |
-| AI | OpenRouter | Turns verified facts into friendly text |
+| AI | Gemini API free tier, OpenRouter as backup | Turns verified facts into friendly text |
 
 ## Repo Guide pipeline
 
