@@ -123,6 +123,7 @@ describe("validator counters used by the evals", () => {
       stepsFromFacts: false,
       cloneAdded: true,
       runAdded: false,
+      alternativesMoved: 0,
     });
   });
 

@@ -96,7 +96,8 @@ async function main() {
       `| Env variables invented by the AI (removed) | ${s.inventedEnvVars}/${s.aiEnvVars} |`,
       `| Folders invented by the AI (removed) | ${s.inventedFolders}/${s.aiFolders} |`,
       `| AI forgot the clone step (added back) | ${s.cloneAdded} |`,
-      `| AI dropped the run command (added back) | ${s.runAdded} |`
+      `| AI dropped the run command (added back) | ${s.runAdded} |`,
+      `| Install alternatives moved to a note | ${s.alternativesMoved} |`
     );
   }
   lines.push(`| Time per repo (median / slowest 10%) | ${secs(s.medianMs)} / ${secs(s.p90Ms)} |`, "", "## Per repo", "", "| Repo | Set | Kind | Result | Failed checks | Time |", "|---|---|---|---|---|---|");
