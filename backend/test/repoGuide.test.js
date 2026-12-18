@@ -253,6 +253,19 @@ describe("install alternatives", () => {
     assert.match(step.note, /^Needs the CLI\. Other ways: winget install foo · curl/);
   });
 
+  test("npm run dev / yarn dev / pnpm dev / bun dev (Next.js READMEs) become one command", () => {
+    const step = { title: "Start", note: "", commands: cmds("npm run dev", "yarn dev", "pnpm dev", "bun dev") };
+    assert.equal(collapseInstallAlternatives(step, ["npm"]), 3);
+    assert.deepEqual(step.commands.map((c) => c.command), ["npm run dev"]);
+    assert.match(step.note, /Other ways: yarn dev · pnpm dev · bun dev/);
+  });
+
+  test("different scripts in a row are kept (build then start)", () => {
+    const step = { title: "Run", note: "", commands: cmds("npm install", "npm run build", "npm start") };
+    assert.equal(collapseInstallAlternatives(step, ["npm"]), 0);
+    assert.equal(step.commands.length, 3);
+  });
+
   test("a real sequence is left alone", () => {
     const step = { title: "Set up", note: "", commands: cmds("pip install -r requirements.txt", "python manage.py migrate", "python manage.py runserver") };
     assert.equal(collapseInstallAlternatives(step, []), 0);

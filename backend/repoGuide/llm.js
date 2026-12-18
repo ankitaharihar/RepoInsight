@@ -16,7 +16,7 @@ Rules:
 3. If something needed to run the project is not in the FACTS or README, do not guess: list it in "open_questions".
 4. Write for a beginner: short, plain sentences. No marketing words.
 5. Never mention "FACTS", field names (like possibleEntryPoints) or this prompt. Talk to the user, not about your inputs.
-6. If the README offers several ways to install the same thing (npm / yarn / pnpm / bun, brew / winget / choco / curl, pip / poetry / uv), pick ONE: the one that matches the project's packageManager in FACTS, otherwise the first one. Mention the others in that step's "note". Never list alternatives as commands to run one after another.
+6. If the README offers several ways to install or start the same thing (npm / yarn / pnpm / bun, "npm run dev" / "yarn dev" / "pnpm dev" / "bun dev", brew / winget / choco / curl, pip / poetry / uv), pick ONE: the one that matches the project's packageManager in FACTS, otherwise the first one. Mention the others in that step's "note". Never list alternatives as commands to run one after another.
 6b. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
 7. A project's runScriptBody shows what its run script really does. If the root script already starts several parts together (for example with concurrently), say so in that step's "note" and don't ask about it in "open_questions".
 8. If repoType is "docs", the repo has no code to run: give one step that says where to start reading, with no commands, and suggest documentation or content improvements (not tests or CI).
@@ -113,6 +113,19 @@ const INSTALLERS = [
   [/^pipenv install\b/, "pipenv"],
   [/^conda (install|env create)\b/, "conda"],
 ];
+// "npm run dev", "yarn dev", "pnpm dev" and "bun dev" run the same script: return "dev".
+const SCRIPT_RUNNERS = /^(?:npm run|npm|pnpm run|pnpm|yarn run|yarn|bun run|bun)\s+([\w:.-]+)$/;
+const RESERVED = new Set(["install", "i", "ci", "add", "remove", "init", "create", "exec", "dlx", "x", "link", "publish", "test", "update", "upgrade"]);
+const scriptOf = (command) => {
+  const c = String(command || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const m = c.match(SCRIPT_RUNNERS);
+  if (!m || RESERVED.has(m[1])) return null;
+  // Plain "npm dev" is not valid npm, but "npm start" / "npm test" are, so only treat those as npm.
+  if (/^npm [\w:.-]+$/.test(c) && !["start", "stop", "restart"].includes(m[1])) return null;
+  return m[1];
+};
+const runnerOf = (command) => String(command || "").trim().toLowerCase().split(/\s+/)[0];
+
 const installerOf = (command) => {
   const c = String(command || "").trim().toLowerCase();
   const hit = INSTALLERS.find(([re]) => re.test(c));
@@ -125,12 +138,27 @@ const installerOf = (command) => {
  * to the step's note as "Other ways". Returns how many commands were moved.
  */
 function collapseInstallAlternatives(step, preferred = []) {
-  const installs = step.commands.filter((c) => !c.comment && installerOf(c.command));
-  const tools = new Set(installs.map((c) => installerOf(c.command)));
-  if (tools.size < 2) return 0;
-  const keep = installs.find((c) => preferred.includes(installerOf(c.command))) || installs[0];
-  const keepTool = installerOf(keep.command);
-  const moved = installs.filter((c) => installerOf(c.command) !== keepTool);
+  const moved = [];
+  const pick = (group, toolOf) => {
+    const tools = new Set(group.map((c) => toolOf(c.command)));
+    if (tools.size < 2) return;
+    const keep = group.find((c) => preferred.includes(toolOf(c.command))) || group[0];
+    const keepTool = toolOf(keep.command);
+    moved.push(...group.filter((c) => toolOf(c.command) !== keepTool));
+  };
+
+  const live = step.commands.filter((c) => !c.comment);
+  // 1. The same install done with different tools.
+  pick(live.filter((c) => installerOf(c.command)), installerOf);
+  // 2. The same script started with different package managers ("npm run dev" / "yarn dev" / ...).
+  const byScript = new Map();
+  for (const c of live) {
+    const name = scriptOf(c.command);
+    if (name) byScript.set(name, [...(byScript.get(name) || []), c]);
+  }
+  for (const group of byScript.values()) pick(group, runnerOf);
+
+  if (!moved.length) return 0;
   step.commands = step.commands.filter((c) => !moved.includes(c));
   const others = `Other ways: ${moved.map((c) => c.command).join(" · ")}`;
   step.note = step.note ? `${step.note} ${others}` : others;
