@@ -124,6 +124,7 @@ describe("validator counters used by the evals", () => {
       cloneAdded: true,
       runAdded: false,
       alternativesMoved: 0,
+      useAndBuildSplit: false,
     });
   });
 

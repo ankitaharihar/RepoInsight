@@ -665,3 +665,62 @@ describe("big repos", () => {
     assert.match(buildFallbackGuide(facts).setupSteps[1].note, /Monorepo/);
   });
 });
+
+describe("use the app vs build from source", () => {
+  const { installsThisApp, splitUseAndBuild } = require("../repoGuide/llm");
+  const cmds = (...list) => list.map((command) => ({ command, verified: true }));
+  const facts = {
+    repo: "beeradmoore/dlss-swapper",
+    structure: [{ path: "src", type: "dir" }, { path: "DLSS Swapper.sln", type: "file" }],
+  };
+  const clone = () => ({ title: "Clone the repository", source: "GitHub", note: "", commands: cmds("git clone https://github.com/beeradmoore/dlss-swapper.git", "cd dlss-swapper") });
+  const winget = () => ({ title: "Install via Winget", source: "README", note: "You can also download it from Releases.", commands: cmds("winget install --id=beeradmoore.dlss-swapper -e") });
+
+  test("only the repo's own app counts, not a dependency", () => {
+    assert.equal(installsThisApp("winget install --id=beeradmoore.dlss-swapper -e", facts.repo), true);
+    assert.equal(installsThisApp("brew install --cask dlss-swapper", facts.repo), true);
+    assert.equal(installsThisApp("brew install ffmpeg", "kkroening/ffmpeg-python"), false);
+    assert.equal(installsThisApp("npm install dlss-swapper", facts.repo), false);
+    assert.equal(installsThisApp("brew install jq", "jqlang/jq"), false, "names under 3 letters are too short to match safely");
+  });
+
+  test("clone then winget becomes: use it first, then build from source with a build hint", () => {
+    const steps = [clone(), winget()];
+    assert.equal(splitUseAndBuild(steps, facts), true);
+    assert.deepEqual(steps.map((s) => s.title), [
+      "Just want to use it? Install via Winget",
+      "Want to change the code? Build from source: clone the repository",
+      "Build it",
+    ]);
+    assert.match(steps[0].note, /^Nothing to clone or build for this\. You can also download/);
+    assert.match(steps[2].note, /Open DLSS Swapper\.sln in Visual Studio/);
+    assert.equal(steps[2].commands.length, 0, "no invented build command");
+  });
+
+  test("real build steps from the model are kept, and no Build it step is added", () => {
+    const build = { title: "Build", source: "README", note: "", commands: cmds("dotnet build") };
+    const steps = [clone(), build, winget()];
+    splitUseAndBuild(steps, facts);
+    assert.deepEqual(steps.map((s) => s.title.split("?")[0]), ["Just want to use it", "Want to change the code", "Build"]);
+  });
+
+  test("repos without an app installer are left alone", () => {
+    const steps = [clone(), { title: "Install", source: "package.json", note: "", commands: cmds("npm install") }];
+    assert.equal(splitUseAndBuild(steps, facts), false);
+    assert.equal(steps[0].title, "Clone the repository");
+  });
+
+  test("validateGuide splits the DLSS Swapper answer and reports it", () => {
+    const fullFacts = { ...facts, envVars: [], projects: [], missing: [], dockerCommands: [], makeTargets: null };
+    const guide = validateGuide(
+      { summary: "A Windows tool.", setup_steps: [{ title: "Install via Winget", source: "README", commands: ["winget install --id=beeradmoore.dlss-swapper -e"] }] },
+      fullFacts,
+      "Install with: winget install --id=beeradmoore.dlss-swapper -e"
+    );
+    assert.equal(guide.checks.useAndBuildSplit, true);
+    assert.equal(guide.checks.cloneAdded, true);
+    assert.match(guide.setupSteps[0].title, /^Just want to use it\?/);
+    assert.match(guide.setupSteps[1].title, /Build from source/);
+    assert.equal(guide.setupSteps[2].title, "Build it");
+  });
+});
