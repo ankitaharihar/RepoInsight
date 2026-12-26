@@ -19,6 +19,7 @@ Rules:
 6. If the README offers several ways to install or start the same thing (npm / yarn / pnpm / bun, "npm run dev" / "yarn dev" / "pnpm dev" / "bun dev", brew / winget / choco / curl, pip / poetry / uv), pick ONE: the one that matches the project's packageManager in FACTS, otherwise the first one. Mention the others in that step's "note". Never list alternatives as commands to run one after another.
 6b. Put only runnable commands in "commands". Platform labels or explanations go in "note", not as "# comment" commands.
 7. A project's runScriptBody shows what its run script really does. If the root script already starts several parts together (for example with concurrently), say so in that step's "note" and don't ask about it in "open_questions".
+7b. If the README offers the finished app through a package manager or a download (winget, brew, choco, scoop, releases page), that is a separate path from building it. Give it as its own first step for people who just want to use it, then the clone and build steps for people who want to change the code. If the README does not say how to build, ask in "open_questions".
 8. If repoType is "docs", the repo has no code to run: give one step that says where to start reading, with no commands, and suggest documentation or content improvements (not tests or CI).
 9. Reply with ONE JSON object and nothing else, matching this shape:
 {
@@ -165,6 +166,52 @@ function collapseInstallAlternatives(step, preferred = []) {
   return moved.length;
 }
 
+// Package managers that install a finished app for the user (not a dependency for building it).
+const APP_INSTALL = /^(winget|choco|scoop|snap|flatpak|brew)\s+install\b/i;
+const squash = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** True when the command installs this repo's own released app, e.g. "winget install --id=beeradmoore.dlss-swapper". */
+function installsThisApp(command, repo) {
+  const name = squash(String(repo || "").split("/")[1]);
+  if (name.length < 3 || !APP_INSTALL.test(String(command || "").trim())) return false;
+  return squash(String(command).replace(APP_INSTALL, "")).includes(name);
+}
+
+/**
+ * A README that says "winget install my-app" offers a ready app, while cloning is for people who
+ * want to change the code. Shown one after the other, a beginner clones and then installs, and
+ * never learns how to build. Split them: "Use it" first, then "Build from source".
+ * Returns true when the steps were split.
+ */
+function splitUseAndBuild(steps, facts) {
+  const appIdx = steps.findIndex((step) => step.commands.some((c) => !c.comment && installsThisApp(c.command, facts.repo)));
+  if (appIdx === -1) return false;
+
+  const [appStep] = steps.splice(appIdx, 1);
+  appStep.title = `Just want to use it? ${appStep.title}`;
+  appStep.note = ["Nothing to clone or build for this.", appStep.note].filter(Boolean).join(" ");
+
+  const isClone = (step) => step.commands.some((c) => /^git clone\b/.test(c.command));
+  const cloneStep = steps.find(isClone);
+  if (cloneStep) cloneStep.title = "Want to change the code? Build from source: clone the repository";
+
+  // The model often stops after the clone. Tell the user how to build instead of leaving them there.
+  const afterClone = steps.filter((step) => !isClone(step));
+  if (cloneStep && afterClone.length === 0) {
+    const solution = facts.structure.find((s) => s.type === "file" && /\.sln$/i.test(s.path));
+    steps.push({
+      title: "Build it",
+      source: solution ? solution.path : "file tree",
+      note: solution
+        ? `Open ${solution.path} in Visual Studio and choose Build > Build Solution. The README does not list the exact build steps, so check the docs folder or CONTRIBUTING file if it fails.`
+        : "The README does not say how to build it from source. Check the docs folder or CONTRIBUTING file.",
+      commands: [],
+    });
+  }
+  steps.unshift(appStep);
+  return true;
+}
+
 /**
  * Validates the model's JSON against the facts:
  *  - commands not found in config files or the README are marked verified:false
@@ -241,6 +288,8 @@ function validateGuide(candidate, facts, readme) {
   const runShown = runSteps.some((step) => step.commands.some((c) => !/^cd /.test(c.command) && shown.has(norm(c.command))));
   const runAdded = Boolean(factRun) && setupSteps.length > 0 && !runShown;
   if (runAdded) finalSteps.push(factRun);
+  // "winget install this-app" next to "git clone" are two different paths, not two steps in a row.
+  const useAndBuildSplit = splitUseAndBuild(finalSteps, facts);
 
   // What the validator caught in the raw AI answer. Used by the evals (npm run eval).
   const checks = {
@@ -254,6 +303,7 @@ function validateGuide(candidate, facts, readme) {
     cloneAdded,
     runAdded,
     alternativesMoved,
+    useAndBuildSplit,
   };
 
   return {
@@ -490,4 +540,4 @@ async function explainRepo(
   };
 }
 
-module.exports = { collapseInstallAlternatives, explainRepo, validateGuide, buildFallbackGuide, parseJsonObject, buildUserPrompt, SYSTEM_PROMPT };
+module.exports = { collapseInstallAlternatives, installsThisApp, splitUseAndBuild, explainRepo, validateGuide, buildFallbackGuide, parseJsonObject, buildUserPrompt, SYSTEM_PROMPT };

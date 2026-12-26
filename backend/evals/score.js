@@ -100,6 +100,7 @@ function summarize(rows) {
     cloneAdded: aiChecks.filter((c) => c.cloneAdded).length,
     runAdded: aiChecks.filter((c) => c.runAdded).length,
     alternativesMoved: aiChecks.reduce((n, c) => n + (c.alternativesMoved || 0), 0),
+    useAndBuildSplit: aiChecks.filter((c) => c.useAndBuildSplit).length,
     medianMs: median(ok.map((r) => r.ms)),
     p90Ms: percentile(ok.map((r) => r.ms), 90),
   };
