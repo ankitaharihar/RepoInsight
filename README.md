@@ -1,4 +1,4 @@
-# RepoInsight
+# RepoInsight..
 
 **Understand any GitHub repo in minutes, and see any GitHub profile at a glance.**
 
